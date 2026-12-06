@@ -330,11 +330,11 @@ function viewGeral() {
     ${stat('flame', '#7fa9b8', 'Sequência', st + (st === 1 ? ' dia' : ' dias'), `<span class="delta">Recorde: ${bestStreak()} dias</span>`)}
   </div>
   <div class="grid2">
-    <div class="card"><div class="head"><h3>${icon('target')}Metas do período</h3><button class="link" data-tab="temas">Ajustar →</button></div>
+    <div class="card"><div class="head"><h3>${icon('target')}Metas do período</h3><button class="link" data-act="goals">Ajustar →</button></div>
       ${goals.length ? `<div class="donutwrap">${donut([{ v: met, color: '#1f4a4f' }, { v: prog, color: '#d9c7a0' }, { v: none, color: '#e8a07a' }], pct + '%', 'das horas da meta')}
       <div class="legend"><div><i style="background:#1f4a4f"></i>Cumpridas<b>${met}</b></div><div><i style="background:#d9c7a0"></i>Em andamento<b>${prog}</b></div><div><i style="background:#e8a07a"></i>Não iniciadas<b>${none}</b></div>
       <p class="muted">${fmtMin(gDone)} de ${fmtMin(gSum)} planejadas</p></div></div>`
-      : `<p class="empty">Nenhuma meta ainda. Em <b>Temas</b>, defina quantas horas por semana quer estudar cada assunto.</p><p style="text-align:center"><button data-tab="temas">Definir metas</button></p>`}
+      : `<p class="empty">Nenhuma meta ainda. Defina quantas horas por semana quer estudar cada área ou disciplina.</p><p style="text-align:center"><button class="primary" data-act="goals">Definir metas</button></p>`}
     </div>
     <div class="card"><div class="head"><h3>${icon('cal')}Próximos prazos</h3><button class="link" data-tab="agenda">Ver todos →</button></div>
       ${upcoming.length ? upcoming.map(x => x.h).join('') : `<p class="empty">Nada marcado. Anote provas, aulas e entregas na Agenda.</p><p style="text-align:center"><button data-act="newEvent">+ Compromisso</button></p>`}
@@ -500,7 +500,7 @@ function viewTema() {
   <div class="card topichead" style="background:${t.color}">
     <div class="row between"><div class="grow"><span class="pill" style="background:#ffffff33;color:#fff">${TKINDS[kindOf(t)]}</span><h2 style="margin-top:6px;font-size:26px">${esc(t.name)}</h2></div>
     <button class="iconbtn" style="background:#ffffff26;color:#fff;border:0" data-act="editTopic" data-id="${t.id}" aria-label="Editar">${icon('edit')}</button></div>
-    <div class="kpis" style="margin-top:14px"><div><b>${fmtMin(wkMin)}</b><span>esta semana${t.goal ? ' de ' + fmtMin(t.goal * 60) : ''}</span></div><div><b>${fmtMin(total)}</b><span>no total</span></div><div><b>${(() => { const g = progressOf(t.id); return g.total ? g.pct + '%' : '—'; })()}</b><span>${(() => { const g = progressOf(t.id); return g.total ? `${g.done} de ${g.total} assuntos` : 'dos assuntos'; })()}</span></div></div>
+    <div class="kpis" style="margin-top:14px"><div><b>${fmtMin(wkMin)}</b><span>esta semana</span><button class="goalbtn" data-act="goal" data-id="${t.id}">${t.goal ? '🎯 meta ' + fmtMin(t.goal * 60) : '🎯 definir meta'}</button></div><div><b>${fmtMin(total)}</b><span>no total</span></div><div><b>${(() => { const g = progressOf(t.id); return g.total ? g.pct + '%' : '—'; })()}</b><span>${(() => { const g = progressOf(t.id); return g.total ? `${g.done} de ${g.total} assuntos` : 'dos assuntos'; })()}</span></div></div>
     ${progressOf(t.id).total ? `<div class="bar" style="margin-top:12px;background:#ffffff33"><i style="width:${progressOf(t.id).pct}%;background:#fff"></i></div>` : ''}
     <div class="row" style="margin-top:14px"><button class="go grow" data-act="study" data-id="${t.id}">${icon('play', 'width="14" height="14" style="vertical-align:-2px;margin-right:6px"')}Estudar agora</button>${canChild ? `<button class="ghostw" data-act="newChild" data-id="${t.id}">+ ${TKINDS[nextKind]}</button>` : ''}</div>
   </div>
@@ -590,7 +590,7 @@ function topicDialog(id, parent = null) {
     <label>Nome</label><input name="name" required maxlength="60" value="${esc(t?.name || '')}" placeholder="${parent ? 'Ex.: Gestão de Projetos' : 'Ex.: Direito'}">
     <label>Tipo</label><select name="kind">${Object.entries(TKINDS).map(([k, l]) => `<option value="${k}" ${kindDefault === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label>Fica dentro de</label><select name="parent"><option value="">— (área principal)</option>${topicOptions(t ? t.parent : parent, { exclude: ex, maxDepth: MAXDEPTH - 2 - h })}</select>
-    <label>Meta semanal (horas)</label><input name="goal" type="number" min="0" max="80" step="0.5" inputmode="decimal" value="${t ? t.goal : 0}">
+    <label>Meta semanal (horas)</label><input name="goal" type="text" inputmode="decimal" maxlength="4" value="${t ? t.goal : 0}">
     <label>Cor</label><div class="swatches">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>
     ${t ? `<div class="actions"><button type="button" data-m="up" class="small">↑ Subir</button><button type="button" data-m="down" class="small">↓ Descer</button><button type="button" data-m="del" class="danger small">${used ? 'Arquivar' : 'Excluir'}</button></div>` : ''}
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
@@ -693,6 +693,24 @@ function sessionDialog(id, topicId) {
     commit(s => { if (x) Object.assign(s.sessions.find(y => y.id === x.id), v); else s.sessions.push({ id: uid(), start: null, kind: 'manual', ...v }); });
   }, { del: () => { if (confirm('Excluir este registro?')) { commit(s => { s.sessions = s.sessions.filter(y => y.id !== x.id); }); closeModal(); } } });
 }
+const roundGoal = v => Math.max(0, Math.min(80, Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 2) / 2));
+function goalDialog(id) {
+  const t = topic(id); if (!t) return;
+  openModal(`<h2>Meta semanal</h2><p class="muted" style="margin-top:4px">${esc(tName(id))}</p>
+    <label>Horas por semana</label><input name="goal" type="text" inputmode="decimal" maxlength="4" value="${t.goal || ''}" placeholder="Ex.: 3">
+    <div class="row" style="margin-top:10px;gap:6px">${[1, 2, 3, 5, 8].map(h => `<button type="button" class="chip" data-h="${h}">${h}h</button>`).join('')}</div>
+    <p class="muted" style="margin-top:10px">O tempo estudado nos itens de dentro também conta para esta meta. Deixe 0 para tirar a meta.</p>
+    <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
+  f => { const g = roundGoal(f.goal.value); commit(s => { s.topics.find(x => x.id === id).goal = g; }); });
+  $('modal').querySelectorAll('[data-h]').forEach(b => b.onclick = () => { $('modal').querySelector('[name=goal]').value = b.dataset.h; });
+}
+function goalsDialog() {
+  const rows = []; const walk = (pid, d) => kids(pid).forEach(t => { rows.push([t, d]); if (d < 3) walk(t.id, d + 1); }); walk(null, 0);
+  openModal(`<h2>Metas da semana</h2><p class="muted" style="margin-top:4px">Horas por semana. Pode pôr meta na área inteira ou em cada curso, módulo ou disciplina.</p>
+    <div class="goallist">${rows.map(([t, d]) => `<div class="goalrow" style="padding-left:${d * 16}px"><span class="hash" style="color:${t.color}">#</span><span class="grow ${d ? '' : 'strong'}">${esc(t.name)}</span><input type="text" inputmode="decimal" maxlength="4" name="g_${t.id}" value="${t.goal || ''}" placeholder="—"><span class="muted">h</span></div>`).join('')}</div>
+    <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar metas</button></div>`,
+  f => { const vals = rows.map(([t]) => [t.id, roundGoal(f['g_' + t.id].value)]); commit(s => { for (const [id, g] of vals) s.topics.find(x => x.id === id).goal = g; }); });
+}
 function settingsDialog() {
   const s = state.settings, n = (k, l, max) => `<div class="grow"><label>${l}</label><input name="${k}" type="number" min="1" max="${max}" required inputmode="numeric" value="${s[k]}"></div>`;
   openModal(`<h2>Ajustes do pomodoro</h2>
@@ -739,6 +757,8 @@ $('content').addEventListener('click', e => {
     case 'editSubj': subjectDialog(id); break;
     case 'studySubj': { const a = state.subjects.find(x => x.id === id); T.topic = a.topic; T.subject = a.id; saveT(); if (T.phase !== 'focus' && !T.running) setPhase('focus'); go('pomodoro'); break; }
     case 'editTask': taskDialog(id); break;
+    case 'goals': goalsDialog(); break;
+    case 'goal': goalDialog(id); break;
     case 'taskFilter': taskFilter[b.dataset.topic] = id || null; render(); break;
     case 'addTask': addingTask = addingTask === id ? null : id; render(); if (addingTask) $('content').querySelector('form.inline input')?.focus(); break;
     case 'editSession': sessionDialog(id); break;
