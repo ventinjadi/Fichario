@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="15"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="16"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 :root{--bg:#f3eee5;--card:#fffcf6;--line:#e6dccb;--ink:#22383a;--muted:#7b7f76;--teal:#1f4a4f;--teal2:#2b6166;--gold:#f3d58f;--lilac:#a59cc9;--coral:#e8a07a;--sage:#93b38c;--sky:#7fa9b8}
@@ -44,7 +44,7 @@ nav#nav .on{background:var(--teal);color:#fff;border-color:var(--teal)}
   .shell{display:grid;grid-template-columns:232px 1fr}
   .side{display:flex;flex-direction:column;background:var(--teal);color:#eaf1ee;margin:16px 0 16px 0;border-radius:0 30px 30px 0;padding:26px 14px;position:sticky;top:16px;height:calc(100vh - 32px)}
   .side .cap{display:flex;align-items:center;gap:10px;padding:0 8px 26px;font:600 22px Georgia,serif;color:#fff}
-  .side .cap svg{width:34px;height:34px}
+  .side .cap img{width:40px;height:40px;border-radius:11px;flex:none}
   .side button{display:flex;align-items:center;gap:12px;width:100%;background:transparent;border:0;color:#e3ece9;font-weight:500;padding:12px 14px;margin:2px 0;border-radius:14px;text-align:left}
   .side button svg{width:20px;height:20px}
   .side button.on{background:var(--gold);color:var(--teal);font-weight:700}
@@ -211,6 +211,6 @@ dialog .actions .grow{flex:1}
 <button id="mini" class="mini" hidden></button>
 <dialog id="modal"></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'))</script>
 </body></html>

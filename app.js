@@ -279,7 +279,7 @@ function render() {
   if (!user) return;
   const navHtml = TABS.map(([k, l, ic]) => `<button data-tab="${k}" class="${tab === k || (tab === 'tema' && k === 'temas') ? 'on' : ''}">${icon(ic)}<span>${l}</span></button>`).join('');
   $('nav').innerHTML = navHtml; $('sidenav').innerHTML = navHtml;
-  $('sidecap').innerHTML = icon('cap') + 'Fichário';
+  $('sidecap').innerHTML = '<img src="icon.svg" alt="">Fichário';
   const views = { geral: viewGeral, pomodoro: viewPomodoro, temas: viewTemas, tema: viewTema, agenda: viewAgenda, relatorios: viewRelatorios };
   $('content').innerHTML = views[tab]();
   paintTimer();
