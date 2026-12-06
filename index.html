@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="12"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="13"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 :root{--bg:#f3eee5;--card:#fffcf6;--line:#e6dccb;--ink:#22383a;--muted:#7b7f76;--teal:#1f4a4f;--teal2:#2b6166;--gold:#f3d58f;--lilac:#a59cc9;--coral:#e8a07a;--sage:#93b38c;--sky:#7fa9b8}
@@ -144,6 +144,8 @@ nav#nav .on{background:var(--teal);color:#fff;border-color:var(--teal)}
 .leftover{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;background:#fbefcf;border-radius:12px;padding:10px 12px;margin-top:10px;font-size:13.5px}
 .planrow{display:flex;align-items:flex-start;gap:10px;font-weight:400;margin:0;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}
 .planrow input{width:20px;height:20px;flex:none;margin-top:1px}
+.planrow .daysel{width:auto;flex:none;padding:5px 4px;font-size:12.5px;margin-top:-3px}
+.ghead.today{color:var(--teal)}
 .ancestor{display:block;width:100%;text-align:left;background:color-mix(in srgb,var(--c) 12%,#fffcf6);border:1.5px solid color-mix(in srgb,var(--c) 35%,transparent);border-radius:16px;padding:12px 14px;margin:10px 0 0;font-weight:400}
 .ancestor .apct{font:600 24px Georgia,serif;color:var(--c)}
 .abar{height:12px;border-radius:12px;background:color-mix(in srgb,var(--c) 22%,#fff);overflow:hidden;margin-top:8px}
@@ -205,6 +207,6 @@ dialog .actions .grow{flex:1}
 <button id="mini" class="mini" hidden></button>
 <dialog id="modal"></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'))</script>
 </body></html>
