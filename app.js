@@ -384,30 +384,31 @@ function notify(msg) {
 /* ---------- estante: cada área é um fichário que engorda ---------- */
 // 1 folha = 1 pomodoro concluído ou 25 minutos de estudo registrados
 const sheets = min => Math.floor(min / 25);
-function binderSVG(t, n, wk) {
-  const w = Math.round(30 + Math.min(78, Math.sqrt(n) * 9)), h = 168, name = t.name;
-  const dark = `color-mix(in srgb, ${t.color} 70%, #1b2a26)`;
-  // folhas aparecendo por cima da lombada (mais folhas, mais bordas)
-  const edges = Math.min(6, Math.ceil(n / 8));
-  let paper = ''; for (let i = 0; i < edges; i++) paper += `<rect x="${5 + i * 1.2}" y="${4 - i * 0.9}" width="${w - 10 - i * 2.4}" height="6" rx="2" fill="${i % 2 ? '#f6efe0' : '#fffaf0'}" stroke="#cdbfa8" stroke-width="1"/>`;
-  return `<svg width="${w}" height="${h + 6}" viewBox="0 -6 ${w} ${h + 6}" aria-hidden="true">${paper}
-    <rect x="1.5" y="6" width="${w - 3}" height="${h - 7.5}" rx="7" fill="${t.color}" stroke="#2e3f37" stroke-width="3"/>
-    <rect x="${w / 2 - 1}" y="9" width="2" height="${h - 14}" fill="${dark}" opacity=".25"/>
-    <rect x="7" y="22" width="${w - 14}" height="${Math.min(92, h - 70)}" rx="4" fill="#fffaf0" stroke="#2e3f37" stroke-width="2"/>
-    <text x="${w / 2}" y="${22 + Math.min(92, h - 70) / 2}" transform="rotate(-90 ${w / 2} ${22 + Math.min(92, h - 70) / 2})" text-anchor="middle" dominant-baseline="central" font-family="Georgia,serif" font-weight="600" font-size="${w < 40 ? 10 : 12}" fill="#2e3f37">${esc(name.length > 14 ? name.slice(0, 13) + '…' : name)}</text>
-    <circle cx="${w / 2}" cy="${h - 26}" r="${Math.min(9, w / 4)}" fill="${dark}" stroke="#2e3f37" stroke-width="2.5"/>
-    ${wk ? `<circle cx="${w - 7}" cy="12" r="6" fill="#f3d58f" stroke="#2e3f37" stroke-width="2"/>` : ''}
+function binderSVG(t, n) {
+  // fichário de frente; as folhas aparecem na lateral e engrossam com o estudo
+  const th = Math.min(30, Math.round(Math.sqrt(n) * 4.2)), c = t.color;
+  const dark = `color-mix(in srgb, ${c} 72%, #1b2a26)`, light = `color-mix(in srgb, ${c} 82%, #fff)`;
+  let lines = ''; for (let x = 74 + 4; x < 74 + th + 6; x += 3) lines += `<line x1="${x}" y1="15" x2="${x}" y2="83" stroke="#e3d8c4" stroke-width="1"/>`;
+  return `<svg viewBox="0 0 112 100" width="100%" aria-hidden="true">
+    <ellipse cx="${50 + th / 2}" cy="93" rx="${40 + th / 2}" ry="4" fill="#5a4628" opacity=".10"/>
+    <rect x="20" y="11" width="${60 + th}" height="76" rx="6" fill="#fffaf0" stroke="#d8ccb6" stroke-width="1.5"/>${lines}
+    <rect x="12" y="6" width="64" height="84" rx="9" fill="${c}"/>
+    <rect x="12" y="6" width="64" height="84" rx="9" fill="none" stroke="${dark}" stroke-width="2"/>
+    <path d="M21 6.8V89.2" stroke="${dark}" stroke-width="1.6" opacity=".55"/>
+    <rect x="31" y="21" width="36" height="22" rx="4" fill="#fffaf0"/>
+    <path d="M37 29h24M37 35h15" stroke="${light}" stroke-width="2.4" stroke-linecap="round"/>
+    ${[26, 46, 66].map(y => `<rect x="7" y="${y}" width="14" height="7" rx="3.5" fill="#d9b98a" stroke="${dark}" stroke-width="1.4"/>`).join('')}
   </svg>`;
 }
 function shelfCard(compact = false) {
   const wk = range({ mode: 'week', ref: today() });
   const books = roots().map(t => { const ids = descendants(t.id); const n = sheets(minutes(ids, '0000-01-01', '9999-12-31')), w = sheets(minutes(ids, wk.from, wk.to)); return { t, n, w }; });
-  const list = compact ? books.filter(b => b.n > 0).sort((a, b) => b.n - a.n) : books;
+  const list = (compact ? books.filter(b => b.n > 0) : books.slice()).sort((a, b) => b.n - a.n || a.t.order - b.t.order);
   const total = books.reduce((a, b) => a + b.n, 0), week = books.reduce((a, b) => a + b.w, 0);
   if (compact && !list.length) return '';
   return `<div class="card"><div class="head"><h3>${icon('book')}Estante</h3><span class="muted">${total} folha${total === 1 ? '' : 's'}${week ? ` · +${week} esta semana` : ''}</span></div>
-    ${compact ? '' : `<p class="muted" style="margin:-6px 0 10px">Cada pomodoro (ou 25 min de estudo) é uma folha nova no fichário da área. 🟡 = cresceu esta semana.</p>`}
-    <div class="shelf">${list.map(b => `<button class="book" data-act="openTopic" data-id="${b.t.id}" title="${esc(b.t.name)}: ${b.n} folha${b.n === 1 ? '' : 's'}">${binderSVG(b.t, b.n, b.w > 0)}<span class="bn">${b.n}</span></button>`).join('')}</div>
+    ${compact ? '' : `<p class="muted" style="margin:-6px 0 12px">Cada pomodoro (ou 25 min de estudo) é uma folha nova no fichário da área. Quanto mais folhas, mais gordinho.</p>`}
+    <div class="shelf">${list.map(b => `<button class="book" data-act="openTopic" data-id="${b.t.id}">${b.w ? `<span class="grew">+${b.w}</span>` : ''}${binderSVG(b.t, b.n)}<span class="bname">${esc(b.t.name)}</span><span class="bcount">${b.n} folha${b.n === 1 ? '' : 's'}</span></button>`).join('')}</div>
   </div>`;
 }
 let toastT;
