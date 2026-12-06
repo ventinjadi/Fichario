@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="20"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="22"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 :root{--bg:#f3eee5;--card:#fffcf6;--line:#e6dccb;--ink:#22383a;--muted:#7b7f76;--teal:#1f4a4f;--teal2:#2b6166;--gold:#f3d58f;--lilac:#a59cc9;--coral:#e8a07a;--sage:#93b38c;--sky:#7fa9b8}
@@ -181,14 +181,13 @@ nav#nav .on{background:var(--teal);color:#fff;border-color:var(--teal)}
 .st-done{background:var(--teal);border-color:var(--teal)}
 .strong{font-weight:600}
 .strike{text-decoration:line-through;color:var(--muted)}
-.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:14px 10px}
-.book{background:none;border:0;padding:6px 4px 4px;border-radius:14px;display:flex;flex-direction:column;align-items:center;position:relative;font-weight:400}
-.book:hover{background:#f4ecdd}
-.book svg{display:block;max-width:104px;transition:transform .15s}
-.book:hover svg{transform:translateY(-3px)}
-.book .bname{font:600 12.5px/1.2 system-ui;text-align:center;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.book .bcount{font-size:11.5px;color:var(--muted);margin-top:2px}
-.book .grew{position:absolute;top:2px;right:4px;background:var(--gold);color:#5b4210;font-size:10.5px;font-weight:700;border-radius:20px;padding:1px 6px;z-index:1}
+.desk{display:flex;align-items:flex-end;justify-content:center;gap:14px;flex-wrap:wrap;padding:6px 8px 0;border-bottom:12px solid #d9b98a;border-radius:0 0 6px 6px;box-shadow:0 8px 0 -3px #b9935f;margin:0 -4px}
+.pile{display:flex;flex-direction:column;width:min(230px,44%);min-width:150px}
+.slab{background:none;border:0;padding:0;margin-top:-4.2%;position:relative;display:block;width:100%;border-radius:8px;transition:transform .15s}
+.pile .slab:first-child{margin-top:0}
+.slab:hover{transform:translateX(4px)}
+.slab .grew{position:absolute;top:calc(50% + 4px);right:-6px;transform:translateY(-50%);background:var(--gold);color:#5b4210;font-size:10.5px;font-weight:700;border-radius:20px;padding:1px 6px;z-index:2}
+@media (max-width:719px){.pile{width:47%;min-width:0}.desk{gap:8px}}
 #toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translate(-50%,30px);opacity:0;background:var(--teal);color:#fff;padding:12px 18px;border-radius:14px;box-shadow:0 10px 30px #0003;transition:.3s;z-index:50;pointer-events:none;max-width:90vw;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 /* relatórios */
@@ -226,6 +225,6 @@ dialog .actions .grow{flex:1}
 <button id="mini" class="mini" hidden></button>
 <dialog id="modal"></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=20"></script>
+<script src="app.js?v=22"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'))</script>
 </body></html>

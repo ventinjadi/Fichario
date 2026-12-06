@@ -384,31 +384,40 @@ function notify(msg) {
 /* ---------- estante: cada área é um fichário que engorda ---------- */
 // 1 folha = 1 pomodoro concluído ou 25 minutos de estudo registrados
 const sheets = min => Math.floor(min / 25);
-function binderSVG(t, n) {
-  // fichário de frente; as folhas aparecem na lateral e engrossam com o estudo
-  const th = Math.min(30, Math.round(Math.sqrt(n) * 4.2)), c = t.color;
-  const dark = `color-mix(in srgb, ${c} 72%, #1b2a26)`, light = `color-mix(in srgb, ${c} 82%, #fff)`;
-  let lines = ''; for (let x = 74 + 4; x < 74 + th + 6; x += 3) lines += `<line x1="${x}" y1="15" x2="${x}" y2="83" stroke="#e3d8c4" stroke-width="1"/>`;
-  return `<svg viewBox="0 0 112 100" width="100%" aria-hidden="true">
-    <ellipse cx="${50 + th / 2}" cy="93" rx="${40 + th / 2}" ry="4" fill="#5a4628" opacity=".10"/>
-    <rect x="20" y="11" width="${60 + th}" height="76" rx="6" fill="#fffaf0" stroke="#d8ccb6" stroke-width="1.5"/>${lines}
-    <rect x="12" y="6" width="64" height="84" rx="9" fill="${c}"/>
-    <rect x="12" y="6" width="64" height="84" rx="9" fill="none" stroke="${dark}" stroke-width="2"/>
-    <path d="M21 6.8V89.2" stroke="${dark}" stroke-width="1.6" opacity=".55"/>
-    <rect x="31" y="21" width="36" height="22" rx="4" fill="#fffaf0"/>
-    <path d="M37 29h24M37 35h15" stroke="${light}" stroke-width="2.4" stroke-linecap="round"/>
-    ${[26, 46, 66].map(y => `<rect x="7" y="${y}" width="14" height="7" rx="3.5" fill="#d9b98a" stroke="${dark}" stroke-width="1.4"/>`).join('')}
+// Fichário deitado, visto pela lombada. A altura (grossura) cresce com as folhas.
+const FACES = ['ᵔᴗᵔ', '•ᴗ•', '^ᴗ^', '•◡•', 'ᵔ◡ᵔ'];
+function slabSVG(t, n, idx) {
+  const W = 240, d = 10, h = Math.round(24 + Math.min(46, Math.sqrt(n) * 5.2)), cw = W - d - 26, c = t.color;
+  const dark = `color-mix(in srgb, ${c} 66%, #1b2a26)`, light = `color-mix(in srgb, ${c} 72%, #fff)`, cy = d + h / 2;
+  let lines = ''; for (let y = d + 7; y < d + h - 5; y += 3) lines += `<line x1="${cw - 2}" y1="${y}" x2="${cw + 20}" y2="${y}" stroke="#e5dac6" stroke-width="1"/>`;
+  const maxCh = Math.floor((cw - 92) / 6.6), name = t.name.length > maxCh ? t.name.slice(0, maxCh - 1) + '…' : t.name;
+  const lw = Math.min(cw - 86, name.length * 6.6 + 22), r = Math.min(7.5, h / 2 - 5);
+  const face = h >= 26 ? `<text x="${16 + lw + 22}" y="${cy + 1}" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="700" fill="${dark}">${FACES[idx % FACES.length]}</text><circle cx="${16 + lw + 9}" cy="${cy + 5}" r="2.6" fill="#f2a0a8" opacity=".7"/><circle cx="${16 + lw + 35}" cy="${cy + 5}" r="2.6" fill="#f2a0a8" opacity=".7"/>` : '';
+  return `<svg viewBox="0 0 ${W} ${h + d}" width="100%" aria-hidden="true" style="display:block">
+    <path d="M${cw - 4} ${d + 3}h18a6 6 0 0 1 6 6v${h - 12}a6 6 0 0 1 -6 6h-18z" fill="#fffaf0" stroke="#d8ccb6" stroke-width="1.5"/>${lines}
+    <path d="M${cw + 2} ${d + 2}l${d - 2} -${d - 2}h12l-${d - 4} ${d - 1}z" fill="#f4ead8" stroke="#d8ccb6" stroke-width="1.2"/>
+    <path d="M3 ${d + 1}L${d + 2} 1.5H${cw + d - 1}L${cw - 1} ${d + 1}Z" fill="${light}" stroke="${dark}" stroke-width="1.8" stroke-linejoin="round"/>
+    <rect x="1.5" y="${d}" width="${cw}" height="${h - 1.5}" rx="7" fill="${c}" stroke="${dark}" stroke-width="2"/>
+    <rect x="16" y="${cy - 10}" width="${lw}" height="20" rx="10" fill="#fffaf0"/>
+    <text x="${16 + lw / 2}" y="${cy + 0.5}" text-anchor="middle" dominant-baseline="central" font-family="system-ui,sans-serif" font-weight="600" font-size="11.5" fill="#2e3f37">${esc(name)}</text>
+    ${face}
+    <circle cx="${cw - 20}" cy="${cy}" r="${r}" fill="#5b4632" stroke="#fffaf0" stroke-width="2.5"/>
   </svg>`;
 }
 function shelfCard(compact = false) {
   const wk = range({ mode: 'week', ref: today() });
-  const books = roots().map(t => { const ids = descendants(t.id); const n = sheets(minutes(ids, '0000-01-01', '9999-12-31')), w = sheets(minutes(ids, wk.from, wk.to)); return { t, n, w }; });
+  const books = roots().map((t, i) => { const ids = descendants(t.id); const n = sheets(minutes(ids, '0000-01-01', '9999-12-31')), w = sheets(minutes(ids, wk.from, wk.to)); return { t, n, w, i, h: 24 + Math.min(46, Math.sqrt(n) * 5.2) }; });
   const list = (compact ? books.filter(b => b.n > 0) : books.slice()).sort((a, b) => b.n - a.n || a.t.order - b.t.order);
   const total = books.reduce((a, b) => a + b.n, 0), week = books.reduce((a, b) => a + b.w, 0);
   if (compact && !list.length) return '';
+  // distribui em pilhas equilibradas (o mais grosso vai para a pilha mais baixa)
+  const nP = Math.max(1, Math.min(innerWidth < 720 ? 2 : 4, Math.ceil(list.length / 5))), piles = Array.from({ length: nP }, () => ({ h: 0, b: [] }));
+  for (const b of list) { const p = piles.reduce((m, x) => x.h < m.h ? x : m); p.b.push(b); p.h += b.h; }
+  piles.sort((a, b) => b.h - a.h); if (piles.length > 2) piles.splice(0, 0, ...piles.splice(1, 1)); // a mais alta no meio
   return `<div class="card"><div class="head"><h3>${icon('book')}Estante</h3><span class="muted">${total} folha${total === 1 ? '' : 's'}${week ? ` · +${week} esta semana` : ''}</span></div>
     ${compact ? '' : `<p class="muted" style="margin:-6px 0 12px">Cada pomodoro (ou 25 min de estudo) é uma folha nova no fichário da área. Quanto mais folhas, mais gordinho.</p>`}
-    <div class="shelf">${list.map(b => `<button class="book" data-act="openTopic" data-id="${b.t.id}">${b.w ? `<span class="grew">+${b.w}</span>` : ''}${binderSVG(b.t, b.n)}<span class="bname">${esc(b.t.name)}</span><span class="bcount">${b.n} folha${b.n === 1 ? '' : 's'}</span></button>`).join('')}</div>
+    <div class="desk">${piles.map(p => `<div class="pile">${p.b.slice().reverse().map((b, i, arr) => `<button class="slab" style="z-index:${arr.length - i}" data-act="openTopic" data-id="${b.t.id}" title="${esc(b.t.name)}: ${b.n} folha${b.n === 1 ? '' : 's'}${b.w ? ` (+${b.w} esta semana)` : ''}">${b.w ? `<span class="grew">+${b.w}</span>` : ''}${slabSVG(b.t, b.n, b.i)}</button>`).join('')}</div>`).join('')}</div>
+    <p class="muted" style="margin-top:10px;text-align:center">${list.slice(0, 6).map(b => `<span style="color:${b.t.color}">●</span> ${esc(b.t.name)} ${b.n}`).join(' · ')}${list.length > 6 ? ' · …' : ''}</p>
   </div>`;
 }
 let toastT;
