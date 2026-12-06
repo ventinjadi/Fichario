@@ -330,7 +330,7 @@ function viewGeral() {
     ${stat('layers', '#93b38c', 'Temas estudados', `${studied.size}<span class="muted" style="font:15px system-ui"> de ${activeN}</span>`, delta(studied.size, studiedP.size))}
     ${stat('flame', '#7fa9b8', 'Sequência', st + (st === 1 ? ' dia' : ' dias'), `<span class="delta">Recorde: ${bestStreak()} dias</span>`)}
   </div>
-  ${weekCard(period.mode === 'week' ? r.from : weekStart(today()))}
+  ${period.mode === 'week' ? weekCard(r.from) : monthTasksCard(r)}
   <div class="grid2">
     <div class="card"><div class="head"><h3>${icon('target')}Metas</h3><button class="link" data-act="goals">Ajustar →</button></div>
       ${goals.length ? `<div class="donutwrap">${donut([{ v: met, color: '#1f4a4f' }, { v: prog, color: '#d9c7a0' }, { v: none, color: '#e8a07a' }], pct + '%', 'média das metas')}
@@ -565,6 +565,23 @@ function weekCard(ws) {
   return `<div class="card"><div class="head"><h3>${icon('check')}${name}</h3><button class="small primary" data-act="planWeek" data-id="${ws}">Planejar</button></div>
     <p class="muted" style="margin:-6px 0 8px">${weekLabel(ws)}${list.length ? ` · ${done} de ${list.length} feitas` : ''}</p>
     ${list.length ? `<div class="bar" style="margin-bottom:6px"><i style="width:${done / list.length * 100}%;background:var(--teal)"></i></div>${byDay ? dayBlocks() : `<div class="list">${sorted.map(k => taskRow(k, true, false, 0, true)).join('')}</div>`}` : `<p class="empty">Nenhuma tarefa escolhida para esta semana. Toque em <b>Planejar</b> ou em <b>+ Sem ${isoWeek(ws)}</b> numa tarefa.</p>`}
+    ${left.length ? `<div class="leftover"><span>${left.length} tarefa${left.length > 1 ? 's' : ''} de semanas anteriores ficou${left.length > 1 ? 'ram' : ''} por fazer.</span><button class="small" data-act="carryOver">Trazer para esta semana</button></div>` : ''}
+  </div>`;
+}
+// Visão do mês: uma seção para cada semana que toca o mês
+function monthTasksCard(r) {
+  const cur = weekStart(today()), weeks = []; for (let ws = weekStart(r.from); ws <= r.to; ws = addDays(ws, 7)) weeks.push(ws);
+  const all = state.tasks.filter(k => weeks.includes(k.week) && topic(k.topic)), done = all.filter(k => k.done).length;
+  const left = weeks.includes(cur) ? state.tasks.filter(k => !k.done && k.week && k.week < cur && topic(k.topic)) : [];
+  const sec = ws => {
+    const list = state.tasks.filter(k => k.week === ws && topic(k.topic)).sort((a, b) => (a.done - b.done) || (a.day || '9').localeCompare(b.day || '9'));
+    const d = list.filter(k => k.done).length;
+    return `<div class="weeksec ${ws === cur ? 'cur' : ''}"><div class="row between"><div><b>Semana ${isoWeek(ws)}</b>${ws === cur ? ' <span class="pill" style="background:var(--gold)">atual</span>' : ''}<div class="muted">${weekLabel(ws)}${list.length ? ` · ${d} de ${list.length} feitas` : ''}</div></div><button class="small" data-act="planWeek" data-id="${ws}">Planejar</button></div>
+      ${list.length ? `<div class="list">${list.map(k => taskRow(k, true, false, 0, true).replace('<div class="grow"><span', `<div class="grow">${k.day ? `<span class="daytag">${WD[(parse(k.day).getDay() + 6) % 7]} ${parse(k.day).getDate()}</span> ` : ''}<span`)).join('')}</div>` : `<p class="muted" style="margin:6px 0 2px">Nenhuma tarefa escolhida.</p>`}</div>`;
+  };
+  return `<div class="card"><div class="head"><h3>${icon('check')}Tarefas de ${esc(r.label.split(' ')[0].toLowerCase())}</h3>${all.length ? `<span class="muted">${done} de ${all.length} feitas</span>` : ''}</div>
+    ${all.length ? `<div class="bar" style="margin:-4px 0 6px"><i style="width:${done / all.length * 100}%;background:var(--teal)"></i></div>` : ''}
+    ${weeks.map(sec).join('')}
     ${left.length ? `<div class="leftover"><span>${left.length} tarefa${left.length > 1 ? 's' : ''} de semanas anteriores ficou${left.length > 1 ? 'ram' : ''} por fazer.</span><button class="small" data-act="carryOver">Trazer para esta semana</button></div>` : ''}
   </div>`;
 }
