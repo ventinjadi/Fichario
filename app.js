@@ -95,7 +95,7 @@ function valid(s) {
   try {
     if (!s || s.version !== 1 || !Array.isArray(s.topics) || !Array.isArray(s.sessions) || !Array.isArray(s.events) || !Array.isArray(s.subjects) || !Array.isArray(s.tasks) || !s.settings || typeof s.settings !== 'object') return false;
     const ids = new Set(s.topics.map(t => t.id));
-    const okT = t => t && ID.test(t.id) && typeof t.name === 'string' && (t.parent === null || ids.has(t.parent)) && COLOR.test(t.color) && typeof t.goal === 'number' && t.goal >= 0 && typeof t.archived === 'boolean' && typeof t.order === 'number' && (t.kind == null || t.kind in TKINDS);
+    const okT = t => t && ID.test(t.id) && typeof t.name === 'string' && (t.parent === null || ids.has(t.parent)) && COLOR.test(t.color) && typeof t.goal === 'number' && t.goal >= 0 && typeof t.archived === 'boolean' && typeof t.order === 'number' && (t.kind == null || t.kind in TKINDS) && (t.goalPer == null || ['week', 'month', 'year'].includes(t.goalPer));
     const okS = x => x && ID.test(x.id) && ID.test(x.topic) && DATE.test(x.date) && typeof x.min === 'number' && x.min > 0 && x.min <= 1440 && ['pomodoro', 'manual'].includes(x.kind) && (x.note == null || typeof x.note === 'string') && (x.subject == null || ID.test(x.subject));
     const okE = e => e && ID.test(e.id) && typeof e.title === 'string' && DATE.test(e.date) && e.kind in KINDS && (e.topic === null || ID.test(e.topic)) && typeof e.done === 'boolean' && (e.time == null || /^\d{2}:\d{2}$/.test(e.time));
     const okA = a => a && ID.test(a.id) && ID.test(a.topic) && typeof a.title === 'string' && a.status in SSTAT && typeof a.order === 'number' && (a.note == null || typeof a.note === 'string') && (a.parent == null || ID.test(a.parent));
@@ -297,10 +297,11 @@ function viewGeral() {
   const st = streak();
 
   // metas: cada tema com meta semanal (horas), proporcional ao período
-  const goals = state.topics.filter(t => !t.archived && t.goal > 0).map(t => { const g = t.goal * 60 * r.days / 7, m = minutes(descendants(t.id), r.from, r.to); return { t, g, m, p: Math.min(1, m / g) }; });
+  const refDay = period.ref < r.from ? r.from : period.ref > r.to ? r.to : period.ref;
+  const goals = state.topics.filter(t => !t.archived && t.goal > 0).map(t => goalStatus(t, today() >= r.from && today() <= r.to ? today() : refDay));
   const gSum = goals.reduce((s, x) => s + x.g, 0), gDone = goals.reduce((s, x) => s + Math.min(x.m, x.g), 0);
   const met = goals.filter(x => x.p >= 1).length, prog = goals.filter(x => x.p > 0 && x.p < 1).length, none = goals.filter(x => x.p === 0).length;
-  const pct = gSum ? Math.round(gDone / gSum * 100) : 0;
+  const pct = goals.length ? Math.round(goals.reduce((a, x) => a + x.p, 0) / goals.length * 100) : 0;
 
   const upcoming = [...state.events.filter(e => !e.done && e.date >= today()).map(e => ({ k: e.date + (e.time || ''), h: evRow(e) })),
     ...state.tasks.filter(k => !k.done && k.due && topic(k.topic)).map(k => ({ k: k.due, h: taskEvRow(k) }))].sort((a, b) => a.k.localeCompare(b.k)).slice(0, 5);
@@ -330,11 +331,12 @@ function viewGeral() {
     ${stat('flame', '#7fa9b8', 'Sequência', st + (st === 1 ? ' dia' : ' dias'), `<span class="delta">Recorde: ${bestStreak()} dias</span>`)}
   </div>
   <div class="grid2">
-    <div class="card"><div class="head"><h3>${icon('target')}Metas do período</h3><button class="link" data-act="goals">Ajustar →</button></div>
-      ${goals.length ? `<div class="donutwrap">${donut([{ v: met, color: '#1f4a4f' }, { v: prog, color: '#d9c7a0' }, { v: none, color: '#e8a07a' }], pct + '%', 'das horas da meta')}
+    <div class="card"><div class="head"><h3>${icon('target')}Metas</h3><button class="link" data-act="goals">Ajustar →</button></div>
+      ${goals.length ? `<div class="donutwrap">${donut([{ v: met, color: '#1f4a4f' }, { v: prog, color: '#d9c7a0' }, { v: none, color: '#e8a07a' }], pct + '%', 'média das metas')}
       <div class="legend"><div><i style="background:#1f4a4f"></i>Cumpridas<b>${met}</b></div><div><i style="background:#d9c7a0"></i>Em andamento<b>${prog}</b></div><div><i style="background:#e8a07a"></i>Não iniciadas<b>${none}</b></div>
-      <p class="muted">${fmtMin(gDone)} de ${fmtMin(gSum)} planejadas</p></div></div>`
-      : `<p class="empty">Nenhuma meta ainda. Defina quantas horas por semana quer estudar cada área ou disciplina.</p><p style="text-align:center"><button class="primary" data-act="goals">Definir metas</button></p>`}
+      </div></div>
+      ${['week', 'month', 'year'].filter(per => goals.some(x => x.per === per)).map(per => `<p class="ghead">${cap(GPER[per][0])}s · ${GPER[per][2]}</p>${goals.filter(x => x.per === per).map(x => `<div class="rank" style="grid-template-columns:1fr auto;margin:6px 0"><span>${esc(tName(x.t.id))}</span><b class="muted" style="font-weight:600">${fmtMin(x.m)} / ${fmtMin(x.g)}</b><div class="bar" style="grid-column:1/3"><i style="width:${x.p * 100}%;background:${x.p >= 1 ? '#1f4a4f' : x.t.color}"></i></div></div>`).join('')}`).join('')}`
+      : `<p class="empty">Nenhuma meta ainda. Defina quantas horas quer estudar por semana, mês ou ano em cada área ou disciplina.</p><p style="text-align:center"><button class="primary" data-act="goals">Definir metas</button></p>`}
     </div>
     <div class="card"><div class="head"><h3>${icon('cal')}Próximos prazos</h3><button class="link" data-tab="agenda">Ver todos →</button></div>
       ${upcoming.length ? upcoming.map(x => x.h).join('') : `<p class="empty">Nada marcado. Anote provas, aulas e entregas na Agenda.</p><p style="text-align:center"><button data-act="newEvent">+ Compromisso</button></p>`}
@@ -461,16 +463,16 @@ function viewTemas() {
   const wk = range({ mode: 'week', ref: today() });
   const row = (t, d) => {
     const ch = kids(t.id), isOpen = open.has(t.id), m = minutes(descendants(t.id), wk.from, wk.to), meta = topicMeta(t);
-    const g = t.goal * 60, childGoal = ch.reduce((s, c) => s + c.goal * 60, 0), shownGoal = g || childGoal;
+    const gs = t.goal ? goalStatus(t) : null, shownGoal = 0;
     const bits = [fmtMin(m) + ' esta semana'];
-    if (shownGoal) bits.push('meta ' + fmtMin(shownGoal));
+    if (gs) bits.push(`meta ${fmtMin(gs.m)} de ${goalLabel(t)}`);
     if (meta.subs) bits.push(`${meta.done}/${meta.subs} assuntos`);
     if (meta.tasks) bits.push(`${meta.tasks} tarefa${meta.tasks > 1 ? 's' : ''}${meta.late ? ` (<b style="color:#a2543c">${meta.late} atrasada${meta.late > 1 ? 's' : ''}</b>)` : ''}`);
     return `<div class="trow" style="padding-left:${d * 22}px">
       <button class="caret ${ch.length ? '' : 'none'}" data-act="fold" data-id="${t.id}" aria-label="Abrir">${isOpen ? '▾' : '▸'}</button>
       <span class="hash" style="color:${t.color}">#</span>
       <button class="grow tname" data-act="openTopic" data-id="${t.id}"><span class="name">${esc(t.name)}</span>${d ? ` <span class="pill">${TKINDS[kindOf(t)]}</span>` : ''}<div class="muted">${bits.join(' · ')}</div>
-      ${shownGoal ? `<div class="bar"><i style="width:${Math.min(100, m / shownGoal * 100)}%;background:${t.color}"></i></div>` : meta.subs ? `<div class="bar"><i style="width:${meta.done / meta.subs * 100}%;background:${t.color}"></i></div>` : ''}</button>
+      ${gs ? `<div class="bar"><i style="width:${gs.p * 100}%;background:${t.color}"></i></div>` : meta.subs ? `<div class="bar"><i style="width:${meta.done / meta.subs * 100}%;background:${t.color}"></i></div>` : ''}</button>
       <button class="iconbtn" style="background:${t.color};color:#fff;border:0" data-act="study" data-id="${t.id}" aria-label="Estudar">${icon('play', 'width="15" height="15"')}</button>
     </div>${isOpen ? ch.map(c => row(c, d + 1)).join('') : ''}`;
   };
@@ -483,6 +485,16 @@ function viewTemas() {
 
 /* página de uma área / curso / disciplina */
 let curTopic = null, addingTask = null; const lastSubj = {}, taskFilter = {};
+// Metas: cada tema tem horas e um período (semana, mês ou ano)
+const GPER = { week: ['semanal', 'semana', 'esta semana'], month: ['mensal', 'mês', 'este mês'], year: ['anual', 'ano', 'este ano'] };
+const gper = t => t.goalPer || 'week';
+function perRange(per, ref = today()) {
+  if (per === 'week') { const f = weekStart(ref); return { from: f, to: addDays(f, 6) }; }
+  if (per === 'month') { const m = ref.slice(0, 7); return { from: m + '-01', to: monthEnd(m) }; }
+  const y = ref.slice(0, 4); return { from: y + '-01-01', to: y + '-12-31' };
+}
+const goalLabel = t => fmtMin(t.goal * 60) + '/' + GPER[gper(t)][1];
+function goalStatus(t, ref) { const r = perRange(gper(t), ref), g = t.goal * 60, m = minutes(descendants(t.id), r.from, r.to); return { t, per: gper(t), g, m, p: g ? Math.min(1, m / g) : 0 }; }
 // Progresso de um tema: assuntos e subassuntos concluídos em tudo que está dentro dele
 function progressOf(id) { const ids = descendants(id), subs = state.subjects.filter(a => ids.has(a.topic)); const done = subs.filter(a => a.status === 'done').length; return { total: subs.length, done, pct: subs.length ? Math.round(done / subs.length * 100) : 0 }; }
 function viewTema() {
@@ -500,7 +512,7 @@ function viewTema() {
   <div class="card topichead" style="background:${t.color}">
     <div class="row between"><div class="grow"><span class="pill" style="background:#ffffff33;color:#fff">${TKINDS[kindOf(t)]}</span><h2 style="margin-top:6px;font-size:26px">${esc(t.name)}</h2></div>
     <button class="iconbtn" style="background:#ffffff26;color:#fff;border:0" data-act="editTopic" data-id="${t.id}" aria-label="Editar">${icon('edit')}</button></div>
-    <div class="kpis" style="margin-top:14px"><div><b>${fmtMin(wkMin)}</b><span>esta semana</span><button class="goalbtn" data-act="goal" data-id="${t.id}">${t.goal ? '🎯 meta ' + fmtMin(t.goal * 60) : '🎯 definir meta'}</button></div><div><b>${fmtMin(total)}</b><span>no total</span></div><div><b>${(() => { const g = progressOf(t.id); return g.total ? g.pct + '%' : '—'; })()}</b><span>${(() => { const g = progressOf(t.id); return g.total ? `${g.done} de ${g.total} assuntos` : 'dos assuntos'; })()}</span></div></div>
+    <div class="kpis" style="margin-top:14px"><div><b>${fmtMin(wkMin)}</b><span>esta semana</span><button class="goalbtn" data-act="goal" data-id="${t.id}">${t.goal ? (() => { const gs = goalStatus(t); return `🎯 ${fmtMin(gs.m)} de ${goalLabel(t)}`; })() : '🎯 definir meta'}</button></div><div><b>${fmtMin(total)}</b><span>no total</span></div><div><b>${(() => { const g = progressOf(t.id); return g.total ? g.pct + '%' : '—'; })()}</b><span>${(() => { const g = progressOf(t.id); return g.total ? `${g.done} de ${g.total} assuntos` : 'dos assuntos'; })()}</span></div></div>
     ${progressOf(t.id).total ? `<div class="bar" style="margin-top:12px;background:#ffffff33"><i style="width:${progressOf(t.id).pct}%;background:#fff"></i></div>` : ''}
     <div class="row" style="margin-top:14px"><button class="go grow" data-act="study" data-id="${t.id}">${icon('play', 'width="14" height="14" style="vertical-align:-2px;margin-right:6px"')}Estudar agora</button>${canChild ? `<button class="ghostw" data-act="newChild" data-id="${t.id}">+ ${TKINDS[nextKind]}</button>` : ''}</div>
   </div>
@@ -590,18 +602,18 @@ function topicDialog(id, parent = null) {
     <label>Nome</label><input name="name" required maxlength="60" value="${esc(t?.name || '')}" placeholder="${parent ? 'Ex.: Gestão de Projetos' : 'Ex.: Direito'}">
     <label>Tipo</label><select name="kind">${Object.entries(TKINDS).map(([k, l]) => `<option value="${k}" ${kindDefault === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label>Fica dentro de</label><select name="parent"><option value="">— (área principal)</option>${topicOptions(t ? t.parent : parent, { exclude: ex, maxDepth: MAXDEPTH - 2 - h })}</select>
-    <label>Meta semanal (horas)</label><input name="goal" type="text" inputmode="decimal" maxlength="4" value="${t ? t.goal : 0}">
+    <label>Meta (horas)</label><div class="row" style="flex-wrap:nowrap"><input name="goal" type="text" inputmode="decimal" maxlength="5" value="${t ? t.goal : 0}" style="width:90px;flex:none"><select name="goalPer">${Object.entries(GPER).map(([k, v]) => `<option value="${k}" ${(t ? gper(t) : 'week') === k ? 'selected' : ''}>por ${v[1]}</option>`).join('')}</select></div>
     <label>Cor</label><div class="swatches">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>
     ${t ? `<div class="actions"><button type="button" data-m="up" class="small">↑ Subir</button><button type="button" data-m="down" class="small">↓ Descer</button><button type="button" data-m="del" class="danger small">${used ? 'Arquivar' : 'Excluir'}</button></div>` : ''}
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => {
     const name = f.name.value.trim(); if (!name) return false;
-    const p = f.parent.value || null, goal = Math.max(0, Math.min(80, Math.round((parseFloat(String(f.goal.value).replace(',', '.')) || 0) * 2) / 2)), col = f.color.value, kind = f.kind.value;
+    const p = f.parent.value || null, goal = roundGoal(f.goal.value), goalPer = f.goalPer.value, col = f.color.value, kind = f.kind.value;
     if (p && depth(p) + 1 + h >= MAXDEPTH) { alert('Isso passaria do limite de 6 níveis.'); return false; }
     const newId = uid();
     commit(s => {
-      if (t) { const x = s.topics.find(y => y.id === t.id); if (x.parent !== p) x.order = Math.max(0, ...s.topics.map(y => y.order)) + 1; Object.assign(x, { name, parent: p, goal, color: col, kind }); }
-      else s.topics.push({ id: newId, name, parent: p, color: col, goal, archived: false, order: Math.max(0, ...s.topics.map(y => y.order)) + 1, kind });
+      if (t) { const x = s.topics.find(y => y.id === t.id); if (x.parent !== p) x.order = Math.max(0, ...s.topics.map(y => y.order)) + 1; Object.assign(x, { name, parent: p, goal, goalPer, color: col, kind }); }
+      else s.topics.push({ id: newId, name, parent: p, color: col, goal, goalPer, archived: false, order: Math.max(0, ...s.topics.map(y => y.order)) + 1, kind });
     });
     if (p) { open.add(p); saveOpen(); render(); }
   }, {
@@ -693,23 +705,27 @@ function sessionDialog(id, topicId) {
     commit(s => { if (x) Object.assign(s.sessions.find(y => y.id === x.id), v); else s.sessions.push({ id: uid(), start: null, kind: 'manual', ...v }); });
   }, { del: () => { if (confirm('Excluir este registro?')) { commit(s => { s.sessions = s.sessions.filter(y => y.id !== x.id); }); closeModal(); } } });
 }
-const roundGoal = v => Math.max(0, Math.min(80, Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 2) / 2));
+const roundGoal = v => Math.max(0, Math.min(3000, Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 2) / 2));
 function goalDialog(id) {
   const t = topic(id); if (!t) return;
-  openModal(`<h2>Meta semanal</h2><p class="muted" style="margin-top:4px">${esc(tName(id))}</p>
-    <label>Horas por semana</label><input name="goal" type="text" inputmode="decimal" maxlength="4" value="${t.goal || ''}" placeholder="Ex.: 3">
-    <div class="row" style="margin-top:10px;gap:6px">${[1, 2, 3, 5, 8].map(h => `<button type="button" class="chip" data-h="${h}">${h}h</button>`).join('')}</div>
+  openModal(`<h2>Meta</h2><p class="muted" style="margin-top:4px">${esc(tName(id))}</p>
+    <label>Período</label><div class="seg" style="width:100%">${Object.entries(GPER).map(([k, v]) => `<button type="button" class="grow ${gper(t) === k ? 'on' : ''}" data-per="${k}">${cap(v[0])}</button>`).join('')}</div><input type="hidden" name="goalPer" value="${gper(t)}">
+    <label>Horas por <span id="perword">${GPER[gper(t)][1]}</span></label><input name="goal" type="text" inputmode="decimal" maxlength="5" value="${t.goal || ''}" placeholder="Ex.: 3">
+    <div class="row" style="margin-top:10px;gap:6px" id="hchips"></div>
     <p class="muted" style="margin-top:10px">O tempo estudado nos itens de dentro também conta para esta meta. Deixe 0 para tirar a meta.</p>
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
-  f => { const g = roundGoal(f.goal.value); commit(s => { s.topics.find(x => x.id === id).goal = g; }); });
-  $('modal').querySelectorAll('[data-h]').forEach(b => b.onclick = () => { $('modal').querySelector('[name=goal]').value = b.dataset.h; });
+  f => { const g = roundGoal(f.goal.value), per = f.goalPer.value; commit(s => Object.assign(s.topics.find(x => x.id === id), { goal: g, goalPer: per })); });
+  const M = $('modal'), CH = { week: [1, 2, 3, 5, 8], month: [5, 10, 20, 30, 40], year: [50, 100, 200, 300, 500] };
+  const chips = per => { M.querySelector('#hchips').innerHTML = CH[per].map(h => `<button type="button" class="chip" data-h="${h}">${h}h</button>`).join(''); M.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { M.querySelector('[name=goal]').value = b.dataset.h; }); };
+  chips(gper(t));
+  M.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { M.querySelectorAll('[data-per]').forEach(x => x.classList.toggle('on', x === b)); M.querySelector('[name=goalPer]').value = b.dataset.per; M.querySelector('#perword').textContent = GPER[b.dataset.per][1]; chips(b.dataset.per); });
 }
 function goalsDialog() {
   const rows = []; const walk = (pid, d) => kids(pid).forEach(t => { rows.push([t, d]); if (d < 3) walk(t.id, d + 1); }); walk(null, 0);
-  openModal(`<h2>Metas da semana</h2><p class="muted" style="margin-top:4px">Horas por semana. Pode pôr meta na área inteira ou em cada curso, módulo ou disciplina.</p>
-    <div class="goallist">${rows.map(([t, d]) => `<div class="goalrow" style="padding-left:${d * 16}px"><span class="hash" style="color:${t.color}">#</span><span class="grow ${d ? '' : 'strong'}">${esc(t.name)}</span><input type="text" inputmode="decimal" maxlength="4" name="g_${t.id}" value="${t.goal || ''}" placeholder="—"><span class="muted">h</span></div>`).join('')}</div>
+  openModal(`<h2>Metas</h2><p class="muted" style="margin-top:4px">Horas por semana, mês ou ano. Pode pôr meta na área inteira ou em cada curso, módulo ou disciplina.</p>
+    <div class="goallist">${rows.map(([t, d]) => `<div class="goalrow" style="padding-left:${d * 16}px"><span class="hash" style="color:${t.color}">#</span><span class="grow ${d ? '' : 'strong'}">${esc(t.name)}</span><input type="text" inputmode="decimal" maxlength="5" name="g_${t.id}" value="${t.goal || ''}" placeholder="—"><select name="p_${t.id}" class="persel">${Object.entries(GPER).map(([k, v]) => `<option value="${k}" ${gper(t) === k ? 'selected' : ''}>h/${v[1]}</option>`).join('')}</select></div>`).join('')}</div>
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar metas</button></div>`,
-  f => { const vals = rows.map(([t]) => [t.id, roundGoal(f['g_' + t.id].value)]); commit(s => { for (const [id, g] of vals) s.topics.find(x => x.id === id).goal = g; }); });
+  f => { const vals = rows.map(([t]) => [t.id, roundGoal(f['g_' + t.id].value), f['p_' + t.id].value]); commit(s => { for (const [id, g, per] of vals) Object.assign(s.topics.find(x => x.id === id), { goal: g, goalPer: per }); }); });
 }
 function settingsDialog() {
   const s = state.settings, n = (k, l, max) => `<div class="grow"><label>${l}</label><input name="${k}" type="number" min="1" max="${max}" required inputmode="numeric" value="${s[k]}"></div>`;
