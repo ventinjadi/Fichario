@@ -330,7 +330,6 @@ function viewGeral() {
     ${stat('layers', '#93b38c', 'Temas estudados', `${studied.size}<span class="muted" style="font:15px system-ui"> de ${activeN}</span>`, delta(studied.size, studiedP.size))}
     ${stat('flame', '#7fa9b8', 'Sequência', st + (st === 1 ? ' dia' : ' dias'), `<span class="delta">Recorde: ${bestStreak()} dias</span>`)}
   </div>
-  ${shelfCard(true)}
   ${period.mode === 'week' ? weekCard(r.from) : monthTasksCard(r)}
   <div class="grid2">
     <div class="card"><div class="head"><h3>${icon('target')}Metas</h3><button class="link" data-act="goals">Ajustar →</button></div>
@@ -350,6 +349,7 @@ function viewGeral() {
       ${top.length ? top.map(([id, m], i) => `<div class="rank"><b>${i + 1}</b><span>${esc(tName(id))}</span><b>${fmtMin(m)}</b><div class="bar"><i style="width:${m / topMax * 100}%;background:${tColor(id)}"></i></div></div>`).join('') : `<p class="empty">Ainda sem estudos neste período.</p><p style="text-align:center"><button class="primary" data-tab="pomodoro">Começar um pomodoro</button></p>`}
     </div>
   </div>
+  ${shelfCard(true)}
   <div class="footnote">${icon('book', 'width="18" height="18" style="vertical-align:-3px;margin-right:6px"')}Um bloco de cada vez.</div>`;
 }
 function taskEvRow(k) {
