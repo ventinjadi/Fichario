@@ -431,7 +431,7 @@ function viewPomodoro() {
     <p style="margin-top:8px;color:#cfe0db;font-size:13px">${done} de ${s.every} até a pausa longa · ${s.focus}/${s.short}/${s.long} min <button class="link" style="color:#f3d58f" data-act="settings">Ajustar</button></p>
   </div>
   <div class="card"><div class="head"><h3>${icon('book')}Hoje · ${fmtMin(todayS.reduce((a, x) => a + x.min, 0))}</h3><button class="small" data-act="newSession">+ Registrar sem timer</button></div>
-    ${todayS.length ? `<div class="list">${todayS.map(sessRow).join('')}</div>` : '<p class="empty">Nenhum estudo registrado hoje ainda.</p>'}
+    ${todayS.length ? `<div class="list">${todayS.map(x => sessRow(x)).join('')}</div>` : '<p class="empty">Nenhum estudo registrado hoje ainda.</p>'}
   </div></div>
   ${shelfCard()}`;
 }
@@ -909,6 +909,16 @@ function importData() {
     catch { alert('Não consegui ler o arquivo. Nada foi alterado.'); }
   };
   i.click();
+}
+
+/* ---------- atualização automática ---------- */
+// Quando sai versão nova no GitHub Pages, o app recarrega sozinho (se não houver nada por salvar)
+if ('serviceWorker' in navigator) {
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) return; if (!user || (savedId === changeId && !saving)) { reloading = true; location.reload(); } else status('Nova versão disponível. <button onclick="location.reload()">Atualizar</button>'); });
+  const check = () => navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  setInterval(check, 10 * 60 * 1000);
 }
 
 /* ---------- início ---------- */
