@@ -83,6 +83,9 @@ const defaultSettings = () => ({ focus: 25, short: 5, long: 15, every: 4, sound:
 const initial = () => ({ version: 1, topics: seedTopics(), sessions: [], events: [], subjects: [], tasks: [], settings: defaultSettings() });
 const TKINDS = { area: 'Área', curso: 'Curso', modulo: 'Módulo', disciplina: 'Disciplina', outro: 'Outro' };
 const KIND_BY_DEPTH = ['area', 'curso', 'modulo', 'disciplina', 'disciplina', 'disciplina'];
+const NEXT_KIND = { area: 'curso', curso: 'modulo', modulo: 'disciplina', disciplina: 'disciplina', outro: 'disciplina' };
+// Tipo sugerido para um item novo dentro de "pid": o mesmo dos irmãos, ou o nível seguinte ao do pai
+const childKind = pid => { if (!pid) return 'area'; const k = kids(pid, true)[0]; return k ? kindOf(k) : NEXT_KIND[kindOf(topic(pid))] || 'disciplina'; };
 const SSTAT = { todo: 'A estudar', doing: 'Estudando', done: 'Concluído' };
 const MAXDEPTH = 6;
 // Dados antigos (sem assuntos/tarefas) ganham as listas vazias
@@ -490,10 +493,10 @@ function viewTema() {
   const tasks = state.tasks.filter(k => k.topic === t.id).sort((a, b) => (a.done - b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
   const sess = state.sessions.filter(s => ids.has(s.topic)).sort((a, b) => b.date.localeCompare(a.date) || (b.start || '').localeCompare(a.start || '')).slice(0, 8);
   const canChild = path.length < MAXDEPTH && (kindOf(t) !== 'disciplina' || ch.length > 0);
-  const nextKind = KIND_BY_DEPTH[Math.min(depth(t.id) + 1, 5)], childLabel = TKINDS[nextKind].toLowerCase();
+  const nextKind = childKind(t.id), childLabel = TKINDS[nextKind].toLowerCase();
   const chRow = c => { const meta = topicMeta(c), m = minutes(descendants(c.id), wk.from, wk.to); return `<div class="item" style="cursor:pointer" data-act="openTopic" data-id="${c.id}"><span class="hash" style="color:${c.color};font:700 18px Georgia">#</span><div class="grow"><b>${esc(c.name)}</b> <span class="pill">${TKINDS[kindOf(c)]}</span><div class="muted">${fmtMin(m)} esta semana${meta.subs ? ` · ${meta.done}/${meta.subs} assuntos` : ''}${meta.tasks ? ` · ${meta.tasks} tarefa${meta.tasks > 1 ? 's' : ''}` : ''}</div>${meta.subs ? `<div class="bar" style="margin-top:6px"><i style="width:${meta.done / meta.subs * 100}%;background:${c.color}"></i></div>` : ''}</div><span class="muted">›</span></div>`; };
   return `<div class="crumbs"><button class="link" data-tab="temas">Temas</button>${path.slice(0, -1).map(p => ` › <button class="link" data-act="openTopic" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div>
-  ${path.slice(0, -1).map(p => { const g = progressOf(p.id); return `<button class="ancestor" data-act="openTopic" data-id="${p.id}"><div class="row between"><span><span class="pill" style="background:${p.color};color:#fff">${TKINDS[kindOf(p)]}</span> <b>${esc(p.name)}</b></span><b style="color:${p.color}">${g.total ? g.pct + '%' : '—'}</b></div><div class="bar" style="margin-top:7px"><i style="width:${g.pct}%;background:${p.color}"></i></div><div class="muted" style="margin-top:4px">${g.total ? `${g.done} de ${g.total} assuntos concluídos` : 'Sem assuntos ainda'}</div></button>`; }).join('')}
+  ${path.slice(0, -1).map(p => { const g = progressOf(p.id); return `<button class="ancestor" style="--c:${p.color}" data-act="openTopic" data-id="${p.id}"><div class="row between"><span><span class="pill" style="background:${p.color};color:#fff">${TKINDS[kindOf(p)]}</span> <b style="font:600 17px Georgia,serif">${esc(p.name)}</b></span><b class="apct">${g.total ? g.pct + '%' : '—'}</b></div><div class="abar"><i style="width:${Math.max(g.pct, g.total ? 1.5 : 0)}%"></i></div><div class="muted" style="margin-top:4px">${g.total ? `${g.done} de ${g.total} assuntos concluídos` : 'Sem assuntos ainda'}</div></button>`; }).join('')}
   <div class="card topichead" style="background:${t.color}">
     <div class="row between"><div class="grow"><span class="pill" style="background:#ffffff33;color:#fff">${TKINDS[kindOf(t)]}</span><h2 style="margin-top:6px;font-size:26px">${esc(t.name)}</h2></div>
     <button class="iconbtn" style="background:#ffffff26;color:#fff;border:0" data-act="editTopic" data-id="${t.id}" aria-label="Editar">${icon('edit')}</button></div>
@@ -571,7 +574,7 @@ function topicDialog(id, parent = null) {
   const color = t?.color || free[0] || COLORS.filter(c => c !== pc)[sibs.length % (COLORS.length - 1)];
   const used = t && (state.sessions.some(s => ex.has(s.topic)) || state.subjects.some(a => ex.has(a.topic)) || state.tasks.some(k => ex.has(k.topic)));
   const pDepth = parent ? depth(parent) + 1 : 0;
-  const kindDefault = t ? kindOf(t) : KIND_BY_DEPTH[Math.min(pDepth, 5)];
+  const kindDefault = t ? kindOf(t) : childKind(parent);
   // altura da subárvore, para não passar do limite de níveis ao mover
   const h = t ? Math.max(...[...ex].map(x => depth(x) - depth(t.id))) : 0;
   openModal(`<h2>${t ? 'Editar' : parent ? 'Novo dentro de ' + esc(topic(parent).name) : 'Nova área'}</h2>
