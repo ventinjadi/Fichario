@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "Fichário — Estudos",
+  "short_name": "Fichário",
+  "description": "Estudos com pomodoro, temas, metas e agenda.",
+  "lang": "pt-BR",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F3EEE5",
+  "theme_color": "#1f4a4f",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
