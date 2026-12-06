@@ -482,7 +482,7 @@ function viewTemas() {
 }
 
 /* página de uma área / curso / disciplina */
-let curTopic = null;
+let curTopic = null; const lastSubj = {};
 // Progresso de um tema: assuntos e subassuntos concluídos em tudo que está dentro dele
 function progressOf(id) { const ids = descendants(id), subs = state.subjects.filter(a => ids.has(a.topic)); const done = subs.filter(a => a.status === 'done').length; return { total: subs.length, done, pct: subs.length ? Math.round(done / subs.length * 100) : 0 }; }
 function viewTema() {
@@ -513,20 +513,32 @@ function viewTema() {
       <div class="list">${(() => { const walk = (pid, d) => subjKids(t.id, pid).map(a => subjRow(a, d) + walk(a.id, d + 1)).join(''); return walk(null, 0); })() || '<p class="empty">Liste os assuntos para acompanhar o que já estudou.</p>'}</div>
     </div>
     <div class="card"><div class="head"><h3>${icon('check')}Tarefas</h3></div>
-      <form class="addrow" data-form="task" data-id="${t.id}"><input name="title" placeholder="Nova tarefa (ex.: Entregar fórum)" maxlength="100" required><input name="due" type="date" style="max-width:150px" aria-label="Prazo"><button class="primary">+</button></form>
-      <div class="list">${tasks.map(k => taskRow(k)).join('') || '<p class="empty">Nenhuma tarefa. Inclua exercícios, leituras e entregas, com prazo se tiver.</p>'}</div>
+      ${subs.length ? `<form class="taskform" data-form="task" data-id="${t.id}"><select name="subject" required aria-label="Assunto">${subjOptions(t.id, lastSubj[t.id] || null, 'Escolha o assunto…')}</select><div class="addrow" style="margin-top:6px"><input name="title" placeholder="Nova tarefa (ex.: Lista de exercícios)" maxlength="100" required><input name="due" type="date" style="max-width:150px" aria-label="Prazo"><button class="primary">+</button></div></form>`
+        : '<p class="empty">Cadastre os assuntos primeiro: cada tarefa fica ligada a um assunto.</p>'}
+      ${(() => {
+        if (!tasks.length) return subs.length ? '<p class="empty">Nenhuma tarefa ainda.</p>' : '';
+        const order = []; const walk = pid => subjKids(t.id, pid).forEach(a => { order.push(a.id); walk(a.id); }); walk(null);
+        const blocks = order.map(sid => [sid, tasks.filter(k => k.subject === sid)]).filter(b => b[1].length);
+        const loose = tasks.filter(k => !k.subject || !order.includes(k.subject));
+        return blocks.map(([sid, ks]) => `<p class="ghead">${esc(subjPath(sid))}</p><div class="list">${ks.map(k => taskRow(k, false, true)).join('')}</div>`).join('') + (loose.length ? `<p class="ghead">Sem assunto</p><div class="list">${loose.map(k => taskRow(k, false, true)).join('')}</div>` : '');
+      })()}
     </div>
   </div>
   <div class="card"><div class="head"><h3>${icon('clock')}Estudos recentes</h3><button class="small" data-act="newSession" data-id="${t.id}">+ Registrar</button></div>${sess.length ? `<div class="list">${sess.map(x => sessRow(x, true)).join('')}</div>` : '<p class="empty">Nenhum estudo registrado ainda.</p>'}</div>`;
 }
+function subjOptions(tid, sel, blank) {
+  const walk = (pid, d) => subjKids(tid, pid).map(a => `<option value="${a.id}" ${sel === a.id ? 'selected' : ''}>${'\u2003'.repeat(d)}${esc(a.title)}</option>` + walk(a.id, d + 1)).join('');
+  return (blank != null ? `<option value="">${esc(blank)}</option>` : '') + walk(null, 0);
+}
+const subjPath = id => { const out = []; let a = state.subjects.find(x => x.id === id), g = 0; while (a && g++ < 10) { out.unshift(a.title); a = a.parent && state.subjects.find(x => x.id === a.parent); } return out.join(' › '); };
 function subjRow(a, d = 0) {
   const kidsN = state.subjects.filter(x => x.parent === a.id).length, m = state.sessions.filter(x => subjDesc(a.id).has(x.subject)).reduce((x, y) => x + y.min, 0);
-  return `<div class="item" style="padding-left:${d * 26}px"><button class="st st-${a.status}" data-act="cycleSubj" data-id="${a.id}" title="Mudar situação">${a.status === 'done' ? '✓' : a.status === 'doing' ? '◐' : ''}</button><div class="grow"><span class="${a.status === 'done' ? 'strike' : ''}${d ? '' : ' strong'}">${esc(a.title)}</span><div class="muted">${SSTAT[a.status]}${kidsN ? ` · ${kidsN} subassunto${kidsN > 1 ? 's' : ''}` : ''}${m ? ' · ' + fmtMin(m) : ''}${a.note ? ' · ' + esc(a.note) : ''}</div></div><button class="iconbtn ghost" data-act="studySubj" data-id="${a.id}" aria-label="Estudar este assunto" style="color:${tColor(a.topic)}">${icon('play', 'width="14" height="14"')}</button><button class="iconbtn ghost" data-act="editSubj" data-id="${a.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="item" style="padding-left:${d * 26}px"><button class="st st-${a.status}" data-act="cycleSubj" data-id="${a.id}" title="Mudar situação">${a.status === 'done' ? '✓' : a.status === 'doing' ? '◐' : ''}</button><div class="grow"><span class="${a.status === 'done' ? 'strike' : ''}${d ? '' : ' strong'}">${esc(a.title)}</span><div class="muted">${SSTAT[a.status]}${kidsN ? ` · ${kidsN} subassunto${kidsN > 1 ? 's' : ''}` : ''}${(() => { const ts = state.tasks.filter(k => k.subject === a.id && !k.done), late = ts.filter(k => k.due && k.due < today()).length; return ts.length ? ` · ${ts.length} tarefa${ts.length > 1 ? 's' : ''}${late ? ` <b style="color:#a2543c">(${late} atrasada${late > 1 ? 's' : ''})</b>` : ''}` : ''; })()}${m ? ' · ' + fmtMin(m) : ''}${a.note ? ' · ' + esc(a.note) : ''}</div></div><button class="iconbtn ghost" data-act="studySubj" data-id="${a.id}" aria-label="Estudar este assunto" style="color:${tColor(a.topic)}">${icon('play', 'width="14" height="14"')}</button><button class="iconbtn ghost" data-act="editSubj" data-id="${a.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
-function taskRow(k, showTopic = false) {
+function taskRow(k, showTopic = false, hideSubj = false) {
   const late = !k.done && k.due && k.due < today(), left = k.due ? Math.round((parse(k.due) - parse(today())) / 864e5) : null;
   const when = k.due ? (left === 0 ? 'hoje' : left === 1 ? 'amanhã' : left > 1 && left < 8 ? `em ${left} dias` : fmtDate(k.due)) : 'sem prazo';
-  return `<div class="item"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span><div class="muted">${showTopic ? `<span style="color:${tColor(k.topic)}">●</span> ${esc(tName(k.topic))} · ` : ''}${k.subject && subjName(k.subject) ? esc(subjName(k.subject)) + ' · ' : ''}<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span></div></div><button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="item"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span><div class="muted">${showTopic ? `<span style="color:${tColor(k.topic)}">●</span> ${esc(tName(k.topic))} · ` : ''}${!hideSubj && k.subject && subjName(k.subject) ? esc(subjPath(k.subject)) + ' · ' : ''}<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span></div></div><button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
 function subjectDialog(id) {
   const a = state.subjects.find(x => x.id === id); if (!a) return;
@@ -555,15 +567,17 @@ function moveSubj(id, dir) {
 }
 function taskDialog(id) {
   const k = state.tasks.find(x => x.id === id); if (!k) return;
+  setTimeout(() => { const f = $('modal').querySelector('form'); if (f?.topic) f.topic.onchange = () => { const n = subjectsOf(f.topic.value).length; f.subject.innerHTML = subjOptions(f.topic.value, null, n ? 'Escolha o assunto…' : 'Sem assuntos nesta disciplina'); }; });
   const subs = subjectsOf(k.topic);
   openModal(`<h2>Tarefa</h2><label>O quê</label><input name="title" required maxlength="100" value="${esc(k.title)}">
     <div class="row"><div class="grow"><label>Prazo</label><input name="due" type="date" value="${k.due || ''}"></div><div class="grow"><label>Feita?</label><select name="done"><option value="0">Não</option><option value="1" ${k.done ? 'selected' : ''}>Sim</option></select></div></div>
-    <label>Curso / disciplina</label><select name="topic">${topicOptions(k.topic)}</select>
-    ${subs.length ? `<label>Assunto (opcional)</label><select name="subject"><option value="">—</option>${subs.map(a => `<option value="${a.id}" ${k.subject === a.id ? 'selected' : ''}>${esc(a.title)}</option>`).join('')}</select>` : ''}
+    <label>Disciplina</label><select name="topic">${topicOptions(k.topic)}</select>
+    <label>Assunto</label><select name="subject">${subjOptions(k.topic, k.subject, subs.length ? 'Escolha o assunto…' : 'Sem assuntos nesta disciplina')}</select>
     <div class="actions"><button type="button" data-m="del" class="danger">Excluir</button><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => {
     const title = f.title.value.trim(), topicId = f.topic.value; if (!title || !topicId) return false;
-    const subject = topicId === k.topic && f.subject ? f.subject.value || null : null;
+    const subject = f.subject.value || null;
+    if (!subject && subjectsOf(topicId).length) { alert('Escolha o assunto da tarefa.'); return false; }
     commit(s => Object.assign(s.tasks.find(x => x.id === k.id), { title, due: f.due.value || null, done: f.done.value === '1', topic: topicId, subject }));
   }, { del: () => { if (confirm('Excluir esta tarefa?')) { commit(s => { s.tasks = s.tasks.filter(x => x.id !== k.id); }); closeModal(); } } });
 }
@@ -746,7 +760,7 @@ $('content').addEventListener('submit', e => {
   const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault();
   const title = f.title.value.trim(), tid = f.dataset.id; if (!title) return;
   if (f.dataset.form === 'subject') commit(s => s.subjects.push({ id: uid(), topic: tid, title, status: 'todo', order: Math.max(-1, ...s.subjects.filter(a => a.topic === tid).map(a => a.order)) + 1, note: null }));
-  else commit(s => s.tasks.push({ id: uid(), topic: tid, title, due: f.due.value || null, done: false, subject: null }));
+  else { const subject = f.subject?.value || null; if (!subject) { alert('Escolha o assunto da tarefa.'); return; } lastSubj[tid] = subject; commit(s => s.tasks.push({ id: uid(), topic: tid, title, due: f.due.value || null, done: false, subject })); }
   setTimeout(() => $('content').querySelector(`form[data-form="${f.dataset.form}"] input[name=title]`)?.focus());
 });
 $('content').addEventListener('change', e => {
