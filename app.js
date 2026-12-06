@@ -480,6 +480,8 @@ function viewTemas() {
 
 /* página de uma área / curso / disciplina */
 let curTopic = null;
+// Progresso de um tema: assuntos e subassuntos concluídos em tudo que está dentro dele
+function progressOf(id) { const ids = descendants(id), subs = state.subjects.filter(a => ids.has(a.topic)); const done = subs.filter(a => a.status === 'done').length; return { total: subs.length, done, pct: subs.length ? Math.round(done / subs.length * 100) : 0 }; }
 function viewTema() {
   const t = topic(curTopic); if (!t) { tab = 'temas'; return viewTemas(); }
   const path = pathOf(t.id), ch = kids(t.id), ids = descendants(t.id), wk = range({ mode: 'week', ref: today() });
@@ -491,10 +493,12 @@ function viewTema() {
   const nextKind = KIND_BY_DEPTH[Math.min(depth(t.id) + 1, 5)], childLabel = TKINDS[nextKind].toLowerCase();
   const chRow = c => { const meta = topicMeta(c), m = minutes(descendants(c.id), wk.from, wk.to); return `<div class="item" style="cursor:pointer" data-act="openTopic" data-id="${c.id}"><span class="hash" style="color:${c.color};font:700 18px Georgia">#</span><div class="grow"><b>${esc(c.name)}</b> <span class="pill">${TKINDS[kindOf(c)]}</span><div class="muted">${fmtMin(m)} esta semana${meta.subs ? ` · ${meta.done}/${meta.subs} assuntos` : ''}${meta.tasks ? ` · ${meta.tasks} tarefa${meta.tasks > 1 ? 's' : ''}` : ''}</div>${meta.subs ? `<div class="bar" style="margin-top:6px"><i style="width:${meta.done / meta.subs * 100}%;background:${c.color}"></i></div>` : ''}</div><span class="muted">›</span></div>`; };
   return `<div class="crumbs"><button class="link" data-tab="temas">Temas</button>${path.slice(0, -1).map(p => ` › <button class="link" data-act="openTopic" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div>
+  ${path.slice(0, -1).map(p => { const g = progressOf(p.id); return `<button class="ancestor" data-act="openTopic" data-id="${p.id}"><div class="row between"><span><span class="pill" style="background:${p.color};color:#fff">${TKINDS[kindOf(p)]}</span> <b>${esc(p.name)}</b></span><b style="color:${p.color}">${g.total ? g.pct + '%' : '—'}</b></div><div class="bar" style="margin-top:7px"><i style="width:${g.pct}%;background:${p.color}"></i></div><div class="muted" style="margin-top:4px">${g.total ? `${g.done} de ${g.total} assuntos concluídos` : 'Sem assuntos ainda'}</div></button>`; }).join('')}
   <div class="card topichead" style="background:${t.color}">
     <div class="row between"><div class="grow"><span class="pill" style="background:#ffffff33;color:#fff">${TKINDS[kindOf(t)]}</span><h2 style="margin-top:6px;font-size:26px">${esc(t.name)}</h2></div>
     <button class="iconbtn" style="background:#ffffff26;color:#fff;border:0" data-act="editTopic" data-id="${t.id}" aria-label="Editar">${icon('edit')}</button></div>
-    <div class="kpis" style="margin-top:14px"><div><b>${fmtMin(wkMin)}</b><span>esta semana${t.goal ? ' de ' + fmtMin(t.goal * 60) : ''}</span></div><div><b>${fmtMin(total)}</b><span>no total</span></div><div><b>${subs.length ? Math.round(doneS / subs.length * 100) + '%' : '—'}</b><span>dos assuntos</span></div></div>
+    <div class="kpis" style="margin-top:14px"><div><b>${fmtMin(wkMin)}</b><span>esta semana${t.goal ? ' de ' + fmtMin(t.goal * 60) : ''}</span></div><div><b>${fmtMin(total)}</b><span>no total</span></div><div><b>${(() => { const g = progressOf(t.id); return g.total ? g.pct + '%' : '—'; })()}</b><span>${(() => { const g = progressOf(t.id); return g.total ? `${g.done} de ${g.total} assuntos` : 'dos assuntos'; })()}</span></div></div>
+    ${progressOf(t.id).total ? `<div class="bar" style="margin-top:12px;background:#ffffff33"><i style="width:${progressOf(t.id).pct}%;background:#fff"></i></div>` : ''}
     <div class="row" style="margin-top:14px"><button class="go grow" data-act="study" data-id="${t.id}">${icon('play', 'width="14" height="14" style="vertical-align:-2px;margin-right:6px"')}Estudar agora</button>${canChild ? `<button class="ghostw" data-act="newChild" data-id="${t.id}">+ ${TKINDS[nextKind]}</button>` : ''}</div>
   </div>
   ${ch.length || canChild ? `<div class="card"><div class="head"><h3>${icon('layers')}${(() => { const ks = [...new Set(ch.map(kindOf))]; const pl = { area: 'Áreas', curso: 'Cursos', modulo: 'Módulos', disciplina: 'Disciplinas', outro: 'Itens' }; return ks.length === 1 ? pl[ks[0]] : ch.length ? 'Dentro de ' + esc(t.name) : pl[nextKind]; })()}</h3>${canChild ? `<button class="small" data-act="newChild" data-id="${t.id}">+ Adicionar</button>` : ''}</div>
@@ -562,7 +566,9 @@ function taskDialog(id) {
 }
 function topicDialog(id, parent = null) {
   const t = id ? topic(id) : null, ex = t ? descendants(t.id) : null;
-  const color = t?.color || (parent && topic(parent)?.color) || COLORS[state.topics.length % COLORS.length];
+  const pc = parent && topic(parent)?.color, sibs = parent ? kids(parent, true) : roots();
+  const free = COLORS.filter(c => c !== pc && !sibs.some(x => x.color === c));
+  const color = t?.color || free[0] || COLORS.filter(c => c !== pc)[sibs.length % (COLORS.length - 1)];
   const used = t && (state.sessions.some(s => ex.has(s.topic)) || state.subjects.some(a => ex.has(a.topic)) || state.tasks.some(k => ex.has(k.topic)));
   const pDepth = parent ? depth(parent) + 1 : 0;
   const kindDefault = t ? kindOf(t) : KIND_BY_DEPTH[Math.min(pDepth, 5)];
