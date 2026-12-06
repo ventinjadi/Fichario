@@ -104,6 +104,8 @@ const status = s => { $('status').innerHTML = s; };
 /* ---------- nuvem ---------- */
 async function load(u) {
   user = u; revision = null; state = initial(); blocked = false;
+  const mail = u.email ? 'Conectada como ' + u.email + (AUTH_KEY !== OWN_KEY ? ' (mesmo login dos seus outros apps)' : '') : '';
+  $('who').textContent = mail; $('who2').textContent = u.email ? 'Conectada como ' + u.email : '';
   $('login').hidden = true; $('app').hidden = true;
   const { data, error } = await sb.from(TABLE).select('data,updated_at').eq('user_id', u.id).maybeSingle();
   if (error) { $('login').hidden = false; $('loginmsg').textContent = 'Erro ao carregar: ' + error.message; return; }
@@ -182,7 +184,7 @@ $('google').onclick = async () => {
 async function logout() {
   if (saving || pending) { alert('Aguarde terminar de salvar.'); return; }
   if (AUTH_KEY !== OWN_KEY) {
-    if (!confirm('Sair do Fichário? Você continua conectada nos outros apps.')) return;
+    if (!confirm('Sair do Fichário para entrar com outra conta? Você continua conectada nos outros apps.')) return;
     localStorage.setItem('fichario-no-share', '1'); location.reload(); return;
   }
   const { error } = await sb.auth.signOut(); if (error) { status(esc(error.message)); return; }
