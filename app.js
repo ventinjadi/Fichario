@@ -99,7 +99,7 @@ function valid(s) {
     const okS = x => x && ID.test(x.id) && ID.test(x.topic) && DATE.test(x.date) && typeof x.min === 'number' && x.min > 0 && x.min <= 1440 && ['pomodoro', 'manual'].includes(x.kind) && (x.note == null || typeof x.note === 'string') && (x.subject == null || ID.test(x.subject));
     const okE = e => e && ID.test(e.id) && typeof e.title === 'string' && DATE.test(e.date) && e.kind in KINDS && (e.topic === null || ID.test(e.topic)) && typeof e.done === 'boolean' && (e.time == null || /^\d{2}:\d{2}$/.test(e.time));
     const okA = a => a && ID.test(a.id) && ID.test(a.topic) && typeof a.title === 'string' && a.status in SSTAT && typeof a.order === 'number' && (a.note == null || typeof a.note === 'string') && (a.parent == null || ID.test(a.parent));
-    const okK = k => k && ID.test(k.id) && ID.test(k.topic) && typeof k.title === 'string' && typeof k.done === 'boolean' && (k.due == null || DATE.test(k.due)) && (k.subject == null || ID.test(k.subject));
+    const okK = k => k && ID.test(k.id) && ID.test(k.topic) && typeof k.title === 'string' && typeof k.done === 'boolean' && (k.week == null || DATE.test(k.week)) && (k.due == null || DATE.test(k.due)) && (k.subject == null || ID.test(k.subject));
     const st = s.settings, okSet = ['focus', 'short', 'long', 'every'].every(k => Number.isInteger(st[k]) && st[k] >= 1 && st[k] <= 180) && typeof st.sound === 'boolean' && typeof st.auto === 'boolean';
     return s.topics.every(okT) && s.sessions.every(okS) && s.events.every(okE) && s.subjects.every(okA) && s.tasks.every(okK) && okSet;
   } catch { return false; }
@@ -330,6 +330,7 @@ function viewGeral() {
     ${stat('layers', '#93b38c', 'Temas estudados', `${studied.size}<span class="muted" style="font:15px system-ui"> de ${activeN}</span>`, delta(studied.size, studiedP.size))}
     ${stat('flame', '#7fa9b8', 'Sequência', st + (st === 1 ? ' dia' : ' dias'), `<span class="delta">Recorde: ${bestStreak()} dias</span>`)}
   </div>
+  ${weekCard(period.mode === 'week' ? r.from : weekStart(today()))}
   <div class="grid2">
     <div class="card"><div class="head"><h3>${icon('target')}Metas</h3><button class="link" data-act="goals">Ajustar →</button></div>
       ${goals.length ? `<div class="donutwrap">${donut([{ v: met, color: '#1f4a4f' }, { v: prog, color: '#d9c7a0' }, { v: none, color: '#e8a07a' }], pct + '%', 'média das metas')}
@@ -545,7 +546,33 @@ function subjRow(a, d = 0) {
 function taskRow(k, showTopic = false, hideSubj = false, indent = 0) {
   const late = !k.done && k.due && k.due < today(), left = k.due ? Math.round((parse(k.due) - parse(today())) / 864e5) : null;
   const when = k.due ? (left === 0 ? 'hoje' : left === 1 ? 'amanhã' : left > 1 && left < 8 ? `em ${left} dias` : fmtDate(k.due)) : '';
-  return `<div class="item ${indent ? 'subtask' : ''}" style="${indent ? `padding-left:${indent}px` : ''}"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span>${(() => { const bits = []; if (showTopic) bits.push(`<span style="color:${tColor(k.topic)}">●</span> ${esc(tName(k.topic))}`); if (!hideSubj && k.subject && subjName(k.subject)) bits.push(`<span class="tag" style="--c:${tColor(k.topic)}">🏷 ${esc(subjName(k.subject))}</span>`); if (when) bits.push(`<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span>`); return bits.length ? `<div class="muted">${bits.join(' · ')}</div>` : ''; })()}</div><button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="item ${indent ? 'subtask' : ''}" style="${indent ? `padding-left:${indent}px` : ''}"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span>${(() => { const bits = []; if (showTopic) bits.push(`<span style="color:${tColor(k.topic)}">●</span> ${esc(tName(k.topic))}`); if (!hideSubj && k.subject && subjName(k.subject)) bits.push(`<span class="tag" style="--c:${tColor(k.topic)}">🏷 ${esc(subjName(k.subject))}</span>`); if (when) bits.push(`<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span>`); return bits.length ? `<div class="muted">${bits.join(' · ')}</div>` : ''; })()}</div>${k.done && !k.week ? '' : `<button class="pin ${k.week === weekStart(today()) ? 'on' : ''}" data-act="pinTask" data-id="${k.id}" title="${k.week === weekStart(today()) ? 'Tirar desta semana' : 'Colocar nesta semana'}">${k.week === weekStart(today()) ? '📌 semana' : k.week && k.week > weekStart(today()) ? '📅 ' + fmtDate(k.week) : '+ semana'}</button>`}<button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+}
+/* ---------- semana ---------- */
+function weekLabel(ws) { const we = addDays(ws, 6), f = parse(ws), t = parse(we); return f.getMonth() === t.getMonth() ? `${f.getDate()} – ${t.getDate()} ${MES[t.getMonth()]}` : `${f.getDate()} ${MES[f.getMonth()]} – ${t.getDate()} ${MES[t.getMonth()]}`; }
+function weekCard(ws) {
+  const cur = weekStart(today()), list = state.tasks.filter(k => k.week === ws && topic(k.topic));
+  const done = list.filter(k => k.done).length, sorted = list.slice().sort((a, b) => a.done - b.done);
+  const left = ws === cur ? state.tasks.filter(k => !k.done && k.week && k.week < cur && topic(k.topic)) : [];
+  const name = ws === cur ? 'Tarefas da semana' : ws === addDays(cur, 7) ? 'Tarefas da próxima semana' : 'Tarefas da semana';
+  return `<div class="card"><div class="head"><h3>${icon('check')}${name}</h3><button class="small primary" data-act="planWeek" data-id="${ws}">Planejar</button></div>
+    <p class="muted" style="margin:-6px 0 8px">${weekLabel(ws)}${list.length ? ` · ${done} de ${list.length} feitas` : ''}</p>
+    ${list.length ? `<div class="bar" style="margin-bottom:6px"><i style="width:${done / list.length * 100}%;background:var(--teal)"></i></div><div class="list">${sorted.map(k => taskRow(k, true)).join('')}</div>` : `<p class="empty">Nenhuma tarefa escolhida para esta semana. Toque em <b>Planejar</b> ou em <b>+ semana</b> numa tarefa.</p>`}
+    ${left.length ? `<div class="leftover"><span>${left.length} tarefa${left.length > 1 ? 's' : ''} de semanas anteriores ficou${left.length > 1 ? 'ram' : ''} por fazer.</span><button class="small" data-act="carryOver">Trazer para esta semana</button></div>` : ''}
+  </div>`;
+}
+function planWeekDialog(ws) {
+  const cur = weekStart(today());
+  const pend = state.tasks.filter(k => topic(k.topic) && (!k.done || k.week === ws));
+  const groups = []; for (const k of pend) { let g = groups.find(x => x.id === k.topic); if (!g) groups.push(g = { id: k.topic, items: [] }); g.items.push(k); }
+  groups.sort((a, b) => tName(a.id).localeCompare(tName(b.id)));
+  openModal(`<h2>Planejar semana</h2>
+    <div class="row between" style="margin-top:8px"><button type="button" class="chipbtn" data-w="${addDays(ws, -7)}" ${ws <= cur ? 'disabled' : ''}>‹</button><b>${ws === cur ? 'Esta semana' : ws === addDays(cur, 7) ? 'Próxima semana' : 'Semana'} · ${weekLabel(ws)}</b><button type="button" class="chipbtn" data-w="${addDays(ws, 7)}">›</button></div>
+    <p class="muted" style="margin-top:8px">Marque as tarefas que você quer fazer nessa semana.</p>
+    <div class="goallist">${groups.map(g => `<p class="ghead"><span style="color:${tColor(g.id)}">●</span> ${esc(tName(g.id))}</p>${g.items.map(k => `<label class="planrow"><input type="checkbox" name="w_${k.id}" ${k.week === ws ? 'checked' : ''}><span class="grow">${esc(k.title)}${k.subject && subjName(k.subject) ? ` <span class="tag" style="--c:${tColor(k.topic)}">🏷 ${esc(subjName(k.subject))}</span>` : ''}${k.week && k.week !== ws ? `<span class="muted"> · ${k.week < cur ? 'de semana anterior' : 'semana de ' + fmtDate(k.week)}</span>` : ''}</span></label>`).join('')}`).join('') || '<p class="empty">Nenhuma tarefa pendente. Crie tarefas dentro das disciplinas, em Temas.</p>'}</div>
+    <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
+  f => { const sel = pend.map(k => [k.id, f['w_' + k.id].checked]); commit(s => { for (const [id, on] of sel) { const k = s.tasks.find(x => x.id === id); if (on) k.week = ws; else if (k.week === ws) k.week = null; } }); });
+  $('modal').querySelectorAll('[data-w]').forEach(b => b.onclick = () => { closeModal(); planWeekDialog(b.dataset.w); });
 }
 function subjectDialog(id) {
   const a = state.subjects.find(x => x.id === id); if (!a) return;
@@ -640,7 +667,8 @@ function viewAgenda() {
   const rowC = e => evRow(e).replace('</div><button', `</div>${check(e)}<button`);
   const pend = state.tasks.filter(k => !k.done && topic(k.topic)).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   const doneT = state.tasks.filter(k => k.done && topic(k.topic)).slice(-30).reverse();
-  return `<div class="card"><div class="head"><h3>${icon('check')}Tarefas</h3><span class="muted">${pend.length} pendente${pend.length === 1 ? '' : 's'}</span></div>
+  return `${weekCard(weekStart(today()))}
+  <div class="card"><div class="head"><h3>${icon('check')}Todas as tarefas</h3><span class="muted">${pend.length} pendente${pend.length === 1 ? '' : 's'}</span></div>
     ${pend.length ? `<div class="list">${pend.map(k => taskRow(k, true)).join('')}</div>` : '<p class="empty">Nenhuma tarefa pendente. Crie tarefas dentro de cada curso ou disciplina, em Temas.</p>'}
     ${doneT.length ? `<details style="margin-top:8px"><summary class="muted">Feitas (${doneT.length})</summary><div class="list">${doneT.map(k => taskRow(k, true)).join('')}</div></details>` : ''}</div>
   <div class="card"><div class="head"><h3>${icon('cal')}Compromissos</h3><button class="primary small" data-act="newEvent">+ Compromisso</button></div>
@@ -774,6 +802,9 @@ $('content').addEventListener('click', e => {
     case 'studySubj': { const a = state.subjects.find(x => x.id === id); T.topic = a.topic; T.subject = a.id; saveT(); if (T.phase !== 'focus' && !T.running) setPhase('focus'); go('pomodoro'); break; }
     case 'editTask': taskDialog(id); break;
     case 'goals': goalsDialog(); break;
+    case 'planWeek': planWeekDialog(id); break;
+    case 'pinTask': { const cur = weekStart(today()); commit(s => { const k = s.tasks.find(x => x.id === id); k.week = k.week === cur ? null : cur; }); break; }
+    case 'carryOver': { const cur = weekStart(today()); commit(s => s.tasks.forEach(k => { if (!k.done && k.week && k.week < cur) k.week = cur; })); break; }
     case 'goal': goalDialog(id); break;
     case 'taskFilter': taskFilter[b.dataset.topic] = id || null; render(); break;
     case 'addTask': addingTask = addingTask === id ? null : id; render(); if (addingTask) $('content').querySelector('form.inline input')?.focus(); break;
