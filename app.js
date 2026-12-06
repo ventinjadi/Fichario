@@ -63,7 +63,7 @@ const icon = (k, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="cu
 
 function seedTopics() {
   const t = []; let order = 0;
-  const add = (name, parent = null, color) => { const id = uid(); const p = parent && t.find(x => x.id === parent); t.push({ id, name, parent, color: color || p?.color || COLORS[t.length % COLORS.length], goal: 0, archived: false, order: order++ }); return id; };
+  const add = (name, parent = null, color) => { const id = uid(); const p = parent && t.find(x => x.id === parent); t.push({ id, name, parent, color: color || p?.color || COLORS[t.length % COLORS.length], goal: 0, archived: false, order: order++, kind: parent ? 'curso' : 'area' }); return id; };
   const pos = add('Pós-graduações', null, '#1f4a4f'); add('PUC RS', pos); add('FGV', pos, '#3f7f7a');
   add('Concurso', null, '#b0566a');
   add('Cidades', null, '#6f9a6a');
@@ -80,17 +80,24 @@ function seedTopics() {
   return t;
 }
 const defaultSettings = () => ({ focus: 25, short: 5, long: 15, every: 4, sound: true, auto: false });
-const initial = () => ({ version: 1, topics: seedTopics(), sessions: [], events: [], settings: defaultSettings() });
+const initial = () => ({ version: 1, topics: seedTopics(), sessions: [], events: [], subjects: [], tasks: [], settings: defaultSettings() });
+const TKINDS = { area: 'Área', curso: 'Curso', disciplina: 'Disciplina', outro: 'Tema' };
+const SSTAT = { todo: 'A estudar', doing: 'Estudando', done: 'Concluído' };
+const MAXDEPTH = 4;
+// Dados antigos (sem assuntos/tarefas) ganham as listas vazias
+function normalize(s) { if (s && typeof s === 'object') { if (!Array.isArray(s.subjects)) s.subjects = []; if (!Array.isArray(s.tasks)) s.tasks = []; } return s; }
 
 function valid(s) {
   try {
-    if (!s || s.version !== 1 || !Array.isArray(s.topics) || !Array.isArray(s.sessions) || !Array.isArray(s.events) || !s.settings || typeof s.settings !== 'object') return false;
+    if (!s || s.version !== 1 || !Array.isArray(s.topics) || !Array.isArray(s.sessions) || !Array.isArray(s.events) || !Array.isArray(s.subjects) || !Array.isArray(s.tasks) || !s.settings || typeof s.settings !== 'object') return false;
     const ids = new Set(s.topics.map(t => t.id));
-    const okT = t => t && ID.test(t.id) && typeof t.name === 'string' && (t.parent === null || ids.has(t.parent)) && COLOR.test(t.color) && typeof t.goal === 'number' && t.goal >= 0 && typeof t.archived === 'boolean' && typeof t.order === 'number';
-    const okS = x => x && ID.test(x.id) && ID.test(x.topic) && DATE.test(x.date) && typeof x.min === 'number' && x.min > 0 && x.min <= 1440 && ['pomodoro', 'manual'].includes(x.kind) && (x.note == null || typeof x.note === 'string');
+    const okT = t => t && ID.test(t.id) && typeof t.name === 'string' && (t.parent === null || ids.has(t.parent)) && COLOR.test(t.color) && typeof t.goal === 'number' && t.goal >= 0 && typeof t.archived === 'boolean' && typeof t.order === 'number' && (t.kind == null || t.kind in TKINDS);
+    const okS = x => x && ID.test(x.id) && ID.test(x.topic) && DATE.test(x.date) && typeof x.min === 'number' && x.min > 0 && x.min <= 1440 && ['pomodoro', 'manual'].includes(x.kind) && (x.note == null || typeof x.note === 'string') && (x.subject == null || ID.test(x.subject));
     const okE = e => e && ID.test(e.id) && typeof e.title === 'string' && DATE.test(e.date) && e.kind in KINDS && (e.topic === null || ID.test(e.topic)) && typeof e.done === 'boolean' && (e.time == null || /^\d{2}:\d{2}$/.test(e.time));
+    const okA = a => a && ID.test(a.id) && ID.test(a.topic) && typeof a.title === 'string' && a.status in SSTAT && typeof a.order === 'number' && (a.note == null || typeof a.note === 'string');
+    const okK = k => k && ID.test(k.id) && ID.test(k.topic) && typeof k.title === 'string' && typeof k.done === 'boolean' && (k.due == null || DATE.test(k.due)) && (k.subject == null || ID.test(k.subject));
     const st = s.settings, okSet = ['focus', 'short', 'long', 'every'].every(k => Number.isInteger(st[k]) && st[k] >= 1 && st[k] <= 180) && typeof st.sound === 'boolean' && typeof st.auto === 'boolean';
-    return s.topics.every(okT) && s.sessions.every(okS) && s.events.every(okE) && okSet;
+    return s.topics.every(okT) && s.sessions.every(okS) && s.events.every(okE) && s.subjects.every(okA) && s.tasks.every(okK) && okSet;
   } catch { return false; }
 }
 
@@ -110,6 +117,7 @@ async function load(u) {
   const { data, error } = await sb.from(TABLE).select('data,updated_at').eq('user_id', u.id).maybeSingle();
   if (error) { $('login').hidden = false; $('loginmsg').textContent = 'Erro ao carregar: ' + error.message; return; }
   if (data) {
+    normalize(data.data);
     if (!valid(data.data)) { $('login').hidden = false; $('loginmsg').textContent = 'Dados incompatíveis. Nenhum dado foi substituído.'; return; }
     state = data.data; revision = data.updated_at;
     $('app').hidden = false; status('✓ Dados carregados da nuvem'); render();
@@ -198,16 +206,17 @@ const byOrder = (a, b) => a.order - b.order;
 const kids = (id, arch = false) => state.topics.filter(t => t.parent === id && (arch || !t.archived)).sort(byOrder);
 const roots = () => kids(null);
 const descendants = id => { const out = new Set([id]); let grow = true; while (grow) { grow = false; for (const t of state.topics) if (t.parent && out.has(t.parent) && !out.has(t.id)) { out.add(t.id); grow = true; } } return out; };
-const tName = id => { const t = topic(id); if (!t) return 'Tema removido'; const p = t.parent && topic(t.parent); return p ? p.name + ' › ' + t.name : t.name; };
+const pathOf = id => { const out = []; let t = topic(id), g = 0; while (t && g++ < 10) { out.unshift(t); t = t.parent && topic(t.parent); } return out; };
+const depth = id => pathOf(id).length - 1;
+const tName = id => { const p = pathOf(id); if (!p.length) return 'Tema removido'; return p.slice(-2).map(t => t.name).join(' › '); };
 const tColor = id => topic(id)?.color || '#9a9a8f';
-function topicOptions(sel, { blank = false, exclude = null, rootsOnly = false } = {}) {
+const kindOf = t => t.kind || (t.parent ? 'outro' : 'area');
+const subjectsOf = id => state.subjects.filter(a => a.topic === id).sort(byOrder);
+const subjName = id => state.subjects.find(a => a.id === id)?.title;
+function topicOptions(sel, { blank = false, exclude = null, maxDepth = 99 } = {}) {
   let h = blank ? `<option value="">${blank === true ? '—' : esc(blank)}</option>` : '';
-  for (const r of roots()) {
-    if (exclude && exclude.has(r.id)) continue;
-    const ch = rootsOnly ? [] : kids(r.id).filter(c => !(exclude && exclude.has(c.id)));
-    if (ch.length) h += `<optgroup label="${esc(r.name)}"><option value="${r.id}" ${sel === r.id ? 'selected' : ''}>${esc(r.name)} (geral)</option>${ch.map(c => `<option value="${c.id}" ${sel === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`;
-    else h += `<option value="${r.id}" ${sel === r.id ? 'selected' : ''}>${esc(r.name)}</option>`;
-  }
+  const walk = (list, d) => { for (const t of list) { if (exclude && exclude.has(t.id)) continue; h += `<option value="${t.id}" ${sel === t.id ? 'selected' : ''}>${' '.repeat(d)}${esc(t.name)}</option>`; if (d < maxDepth) walk(kids(t.id), d + 1); } };
+  walk(roots(), 0);
   return h;
 }
 const minutes = (ids, from, to) => state.sessions.reduce((s, x) => s + ((!ids || ids.has(x.topic)) && x.date >= from && x.date <= to ? x.min : 0), 0);
@@ -262,10 +271,10 @@ const TABS = [['geral', 'Visão geral', 'home'], ['pomodoro', 'Pomodoro', 'clock
 function go(t) { tab = t; render(); scrollTo({ top: 0 }); }
 function render() {
   if (!user) return;
-  const navHtml = TABS.map(([k, l, ic]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${icon(ic)}<span>${l}</span></button>`).join('');
+  const navHtml = TABS.map(([k, l, ic]) => `<button data-tab="${k}" class="${tab === k || (tab === 'tema' && k === 'temas') ? 'on' : ''}">${icon(ic)}<span>${l}</span></button>`).join('');
   $('nav').innerHTML = navHtml; $('sidenav').innerHTML = navHtml;
   $('sidecap').innerHTML = icon('cap') + 'Fichário';
-  const views = { geral: viewGeral, pomodoro: viewPomodoro, temas: viewTemas, agenda: viewAgenda, relatorios: viewRelatorios };
+  const views = { geral: viewGeral, pomodoro: viewPomodoro, temas: viewTemas, tema: viewTema, agenda: viewAgenda, relatorios: viewRelatorios };
   $('content').innerHTML = views[tab]();
   paintTimer();
 }
@@ -287,7 +296,8 @@ function viewGeral() {
   const met = goals.filter(x => x.p >= 1).length, prog = goals.filter(x => x.p > 0 && x.p < 1).length, none = goals.filter(x => x.p === 0).length;
   const pct = gSum ? Math.round(gDone / gSum * 100) : 0;
 
-  const upcoming = state.events.filter(e => !e.done && e.date >= today()).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 4);
+  const upcoming = [...state.events.filter(e => !e.done && e.date >= today()).map(e => ({ k: e.date + (e.time || ''), h: evRow(e) })),
+    ...state.tasks.filter(k => !k.done && k.due && topic(k.topic)).map(k => ({ k: k.due, h: taskEvRow(k) }))].sort((a, b) => a.k.localeCompare(b.k)).slice(0, 5);
 
   // ritmo
   let labels, a, b;
@@ -320,8 +330,8 @@ function viewGeral() {
       <p class="muted">${fmtMin(gDone)} de ${fmtMin(gSum)} planejadas</p></div></div>`
       : `<p class="empty">Nenhuma meta ainda. Em <b>Temas</b>, defina quantas horas por semana quer estudar cada assunto.</p><p style="text-align:center"><button data-tab="temas">Definir metas</button></p>`}
     </div>
-    <div class="card"><div class="head"><h3>${icon('cal')}Próximos compromissos</h3><button class="link" data-tab="agenda">Ver todos →</button></div>
-      ${upcoming.length ? upcoming.map(evRow).join('') : `<p class="empty">Nada marcado. Anote provas, aulas e entregas na Agenda.</p><p style="text-align:center"><button data-act="newEvent">+ Compromisso</button></p>`}
+    <div class="card"><div class="head"><h3>${icon('cal')}Próximos prazos</h3><button class="link" data-tab="agenda">Ver todos →</button></div>
+      ${upcoming.length ? upcoming.map(x => x.h).join('') : `<p class="empty">Nada marcado. Anote provas, aulas e entregas na Agenda.</p><p style="text-align:center"><button data-act="newEvent">+ Compromisso</button></p>`}
     </div>
   </div>
   <div class="grid2">
@@ -331,6 +341,11 @@ function viewGeral() {
     </div>
   </div>
   <div class="footnote">${icon('book', 'width="18" height="18" style="vertical-align:-3px;margin-right:6px"')}Um bloco de cada vez.</div>`;
+}
+function taskEvRow(k) {
+  const d = parse(k.due), left = Math.round((d - parse(today())) / 864e5);
+  const when = left < 0 ? `<b style="color:#a2543c">atrasada</b>` : left === 0 ? 'hoje' : left === 1 ? 'amanhã' : `em ${left} dias`;
+  return `<div class="ev"><div class="datebox" style="background:${tColor(k.topic)};opacity:.85"><b>${d.getDate()}</b><small>${MES[d.getMonth()]}</small></div><div class="grow"><div class="t">${esc(k.title)}</div><div class="muted">Tarefa · ${esc(tName(k.topic))} · ${when}</div></div><input type="checkbox" data-act="doneTask" data-id="${k.id}" style="width:22px;height:22px;flex:none" aria-label="Feita"></div>`;
 }
 function evRow(e) {
   const d = parse(e.date), c = e.topic ? tColor(e.topic) : '#7a6a58';
@@ -366,6 +381,7 @@ function viewPomodoro() {
     <div class="ring"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="none" stroke="#ffffff22" stroke-width="10"/><circle id="ringbar" cx="100" cy="100" r="92" fill="none" stroke="${T.phase === 'focus' ? '#f3d58f' : '#93b38c'}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - rem / total)}"/></svg>
       <div class="time"><b id="clock">${mmss(rem)}</b><span>${T.phase === 'focus' ? (T.running ? 'concentrada' : 'pronta para focar') : 'respire, alongue, beba água'}</span></div></div>
     <select id="ptopic" data-act="ptopic" aria-label="Tema">${topicOptions(T.topic, { blank: 'Escolha o tema…' })}</select>
+    ${T.topic && subjectsOf(T.topic).length ? `<select id="psubj" aria-label="Assunto" style="margin-top:8px"><option value="">Assunto (opcional)</option>${subjectsOf(T.topic).map(a => `<option value="${a.id}" ${T.subject === a.id ? 'selected' : ''}>${a.status === 'done' ? '✓ ' : ''}${esc(a.title)}</option>`).join('')}</select>` : ''}
     <div class="ctl">
       <button class="go" data-act="toggle">${T.running ? 'Pausar' : (rem < total ? 'Continuar' : 'Começar')}</button>
       ${rem < total || T.running ? `<button data-act="finish">${T.phase === 'focus' ? 'Encerrar' : 'Pular pausa'}</button>` : `<button data-act="skip">Pular</button>`}
@@ -377,9 +393,10 @@ function viewPomodoro() {
     ${todayS.length ? `<div class="list">${todayS.map(sessRow).join('')}</div>` : '<p class="empty">Nenhum estudo registrado hoje ainda.</p>'}
   </div></div>`;
 }
-function sessRow(x) {
+function sessRow(x, hideTopic = false) {
+  const sub = x.subject && subjName(x.subject);
   const hr = x.start ? new Date(x.start).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
-  return `<div class="item"><span style="width:10px;height:10px;border-radius:50%;background:${tColor(x.topic)};flex:none"></span><div class="grow"><b>${esc(tName(x.topic))}</b><div class="muted">${x.kind === 'pomodoro' ? '🍅 Pomodoro' : '✍️ Manual'}${hr ? ' · ' + hr : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div><b>${fmtMin(x.min)}</b><button class="iconbtn ghost" data-act="editSession" data-id="${x.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="item"><span style="width:10px;height:10px;border-radius:50%;background:${tColor(x.topic)};flex:none"></span><div class="grow"><b>${hideTopic ? (sub ? esc(sub) : esc(topic(x.topic)?.name || '')) : esc(tName(x.topic))}</b><div class="muted">${!hideTopic && sub ? esc(sub) + ' · ' : ''}${hideTopic ? fmtDate(x.date) + ' · ' : ''}${x.kind === 'pomodoro' ? '🍅 Pomodoro' : '✍️ Manual'}${hr ? ' · ' + hr : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div><b>${fmtMin(x.min)}</b><button class="iconbtn ghost" data-act="editSession" data-id="${x.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
 function startTimer() {
   if (T.phase === 'focus' && (!T.topic || !topic(T.topic))) { alert('Escolha o tema antes de começar.'); $('ptopic')?.focus(); return; }
@@ -393,7 +410,8 @@ function pauseTimer() { T.remaining = remaining(); T.running = false; T.endsAt =
 function setPhase(ph, run = false) { T.phase = ph; T.running = false; T.endsAt = null; T.remaining = null; T.startedAt = null; saveT(); if (run) startTimer(); else render(); }
 function addSession(min, startIso, endTs) {
   const date = iso(new Date(endTs || Date.now()));
-  return commit(s => s.sessions.push({ id: uid(), topic: T.topic, date, start: startIso || new Date().toISOString(), min, kind: 'pomodoro', note: null }));
+  const subject = T.subject && state.subjects.some(a => a.id === T.subject && a.topic === T.topic) ? T.subject : null;
+  return commit(s => { s.sessions.push({ id: uid(), topic: T.topic, subject, date, start: startIso || new Date().toISOString(), min, kind: 'pomodoro', note: null }); const a = subject && s.subjects.find(y => y.id === subject); if (a && a.status === 'todo') a.status = 'doing'; });
 }
 function complete() {
   const wasFocus = T.phase === 'focus', ends = T.endsAt;
@@ -428,53 +446,137 @@ document.addEventListener('visibilitychange', tick);
 $('mini').onclick = () => go('pomodoro');
 
 /* ---------- temas ---------- */
+function topicMeta(t) {
+  const ids = descendants(t.id), subs = state.subjects.filter(a => ids.has(a.topic)), done = subs.filter(a => a.status === 'done').length;
+  const tasks = state.tasks.filter(k => ids.has(k.topic) && !k.done), late = tasks.filter(k => k.due && k.due < today()).length;
+  return { subs: subs.length, done, tasks: tasks.length, late };
+}
 function viewTemas() {
   const wk = range({ mode: 'week', ref: today() });
-  const row = (t, child) => {
-    const ch = kids(t.id), isOpen = open.has(t.id), m = minutes(descendants(t.id), wk.from, wk.to);
-    const g = t.goal * 60, childGoal = ch.reduce((s, c) => s + c.goal * 60, 0);
-    const shownGoal = g || childGoal;
-    return `<div class="trow ${child ? 'child' : ''}">
+  const row = (t, d) => {
+    const ch = kids(t.id), isOpen = open.has(t.id), m = minutes(descendants(t.id), wk.from, wk.to), meta = topicMeta(t);
+    const g = t.goal * 60, childGoal = ch.reduce((s, c) => s + c.goal * 60, 0), shownGoal = g || childGoal;
+    const bits = [fmtMin(m) + ' esta semana'];
+    if (shownGoal) bits.push('meta ' + fmtMin(shownGoal));
+    if (meta.subs) bits.push(`${meta.done}/${meta.subs} assuntos`);
+    if (meta.tasks) bits.push(`${meta.tasks} tarefa${meta.tasks > 1 ? 's' : ''}${meta.late ? ` (<b style="color:#a2543c">${meta.late} atrasada${meta.late > 1 ? 's' : ''}</b>)` : ''}`);
+    return `<div class="trow" style="padding-left:${d * 22}px">
       <button class="caret ${ch.length ? '' : 'none'}" data-act="fold" data-id="${t.id}" aria-label="Abrir">${isOpen ? '▾' : '▸'}</button>
       <span class="hash" style="color:${t.color}">#</span>
-      <div class="grow"><div class="name">${esc(t.name)}</div><div class="muted">${fmtMin(m)} esta semana${shownGoal ? ' · meta ' + fmtMin(shownGoal) + (g ? '' : ' (soma dos subtemas)') : ''}</div>
-      ${shownGoal ? `<div class="bar"><i style="width:${Math.min(100, m / shownGoal * 100)}%;background:${t.color}"></i></div>` : ''}</div>
+      <button class="grow tname" data-act="openTopic" data-id="${t.id}"><span class="name">${esc(t.name)}</span>${d ? ` <span class="pill">${TKINDS[kindOf(t)]}</span>` : ''}<div class="muted">${bits.join(' · ')}</div>
+      ${shownGoal ? `<div class="bar"><i style="width:${Math.min(100, m / shownGoal * 100)}%;background:${t.color}"></i></div>` : meta.subs ? `<div class="bar"><i style="width:${meta.done / meta.subs * 100}%;background:${t.color}"></i></div>` : ''}</button>
       <button class="iconbtn" style="background:${t.color};color:#fff;border:0" data-act="study" data-id="${t.id}" aria-label="Estudar">${icon('play', 'width="15" height="15"')}</button>
-      <button class="iconbtn ghost" data-act="editTopic" data-id="${t.id}" aria-label="Editar">${icon('edit')}</button>
-    </div>${isOpen ? ch.map(c => row(c, true)).join('') : ''}`;
+    </div>${isOpen ? ch.map(c => row(c, d + 1)).join('') : ''}`;
   };
   const arch = state.topics.filter(t => t.archived);
-  return `<div class="card"><div class="head"><h3>${icon('hash')}Estudos</h3><button class="primary small" data-act="newTopic">+ Tema</button></div>
-    <p class="muted" style="margin:-4px 0 8px">Toque em ▶ para estudar com o pomodoro. Em ✎ você muda nome, cor, meta semanal e subtemas.</p>
-    ${roots().map(t => row(t, false)).join('') || '<p class="empty">Nenhum tema.</p>'}</div>
+  return `<div class="card"><div class="head"><h3>${icon('hash')}Estudos</h3><button class="primary small" data-act="newTopic">+ Área</button></div>
+    <p class="muted" style="margin:-4px 0 8px">Toque no nome para ver cursos, disciplinas, assuntos e tarefas. ▶ começa um pomodoro.</p>
+    ${roots().map(t => row(t, 0)).join('') || '<p class="empty">Nenhuma área.</p>'}</div>
   ${arch.length ? `<div class="card"><details><summary><b>Arquivados (${arch.length})</b></summary><div class="list">${arch.map(t => `<div class="item"><span class="hash" style="color:${t.color};font:700 18px Georgia">#</span><span class="grow">${esc(tName(t.id))}</span><button class="small" data-act="unarchive" data-id="${t.id}">Restaurar</button></div>`).join('')}</div></details></div>` : ''}`;
+}
+
+/* página de uma área / curso / disciplina */
+let curTopic = null;
+function viewTema() {
+  const t = topic(curTopic); if (!t) { tab = 'temas'; return viewTemas(); }
+  const path = pathOf(t.id), ch = kids(t.id), ids = descendants(t.id), wk = range({ mode: 'week', ref: today() });
+  const wkMin = minutes(ids, wk.from, wk.to), total = minutes(ids, '0000-01-01', '9999-12-31');
+  const subs = subjectsOf(t.id), doneS = subs.filter(a => a.status === 'done').length;
+  const tasks = state.tasks.filter(k => k.topic === t.id).sort((a, b) => (a.done - b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
+  const sess = state.sessions.filter(s => ids.has(s.topic)).sort((a, b) => b.date.localeCompare(a.date) || (b.start || '').localeCompare(a.start || '')).slice(0, 8);
+  const canChild = path.length < MAXDEPTH;
+  const childLabel = depth(t.id) === 0 ? 'curso ou disciplina' : 'disciplina ou módulo';
+  const chRow = c => { const meta = topicMeta(c), m = minutes(descendants(c.id), wk.from, wk.to); return `<div class="item" style="cursor:pointer" data-act="openTopic" data-id="${c.id}"><span class="hash" style="color:${c.color};font:700 18px Georgia">#</span><div class="grow"><b>${esc(c.name)}</b> <span class="pill">${TKINDS[kindOf(c)]}</span><div class="muted">${fmtMin(m)} esta semana${meta.subs ? ` · ${meta.done}/${meta.subs} assuntos` : ''}${meta.tasks ? ` · ${meta.tasks} tarefa${meta.tasks > 1 ? 's' : ''}` : ''}</div>${meta.subs ? `<div class="bar" style="margin-top:6px"><i style="width:${meta.done / meta.subs * 100}%;background:${c.color}"></i></div>` : ''}</div><span class="muted">›</span></div>`; };
+  return `<div class="crumbs"><button class="link" data-tab="temas">Temas</button>${path.slice(0, -1).map(p => ` › <button class="link" data-act="openTopic" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div>
+  <div class="card topichead" style="background:${t.color}">
+    <div class="row between"><div class="grow"><span class="pill" style="background:#ffffff33;color:#fff">${TKINDS[kindOf(t)]}</span><h2 style="margin-top:6px;font-size:26px">${esc(t.name)}</h2></div>
+    <button class="iconbtn" style="background:#ffffff26;color:#fff;border:0" data-act="editTopic" data-id="${t.id}" aria-label="Editar">${icon('edit')}</button></div>
+    <div class="kpis" style="margin-top:14px"><div><b>${fmtMin(wkMin)}</b><span>esta semana${t.goal ? ' de ' + fmtMin(t.goal * 60) : ''}</span></div><div><b>${fmtMin(total)}</b><span>no total</span></div><div><b>${subs.length ? Math.round(doneS / subs.length * 100) + '%' : '—'}</b><span>dos assuntos</span></div></div>
+    <div class="row" style="margin-top:14px"><button class="go grow" data-act="study" data-id="${t.id}">${icon('play', 'width="14" height="14" style="vertical-align:-2px;margin-right:6px"')}Estudar agora</button>${canChild ? `<button class="ghostw" data-act="newChild" data-id="${t.id}">+ ${cap(childLabel.split(' ')[0])}</button>` : ''}</div>
+  </div>
+  ${ch.length || canChild ? `<div class="card"><div class="head"><h3>${icon('layers')}${depth(t.id) === 0 ? 'Cursos e disciplinas' : 'Dentro deste ' + TKINDS[kindOf(t)].toLowerCase()}</h3>${canChild ? `<button class="small" data-act="newChild" data-id="${t.id}">+ Adicionar</button>` : ''}</div>
+    ${ch.length ? `<div class="list">${ch.map(chRow).join('')}</div>` : `<p class="empty">Nada aqui ainda. Toque em + Adicionar para incluir ${depth(t.id) === 0 ? 'um curso ou disciplina' : 'uma disciplina ou módulo'}.</p>`}</div>` : ''}
+  <div class="grid2">
+    <div class="card"><div class="head"><h3>${icon('book')}Assuntos ${subs.length ? `<span class="muted" style="font:13px system-ui">${doneS}/${subs.length}</span>` : ''}</h3></div>
+      ${subs.length ? `<div class="bar" style="margin:-4px 0 8px"><i style="width:${doneS / subs.length * 100}%;background:${t.color}"></i></div>` : ''}
+      <form class="addrow" data-form="subject" data-id="${t.id}"><input name="title" placeholder="Novo assunto (ex.: Capítulo 2 – Orçamento)" maxlength="100" required><button class="primary">+</button></form>
+      <div class="list">${subs.map(a => `<div class="item"><button class="st st-${a.status}" data-act="cycleSubj" data-id="${a.id}" title="Mudar situação">${a.status === 'done' ? '✓' : a.status === 'doing' ? '◐' : ''}</button><div class="grow"><span class="${a.status === 'done' ? 'strike' : ''}">${esc(a.title)}</span><div class="muted">${SSTAT[a.status]}${(() => { const m = state.sessions.filter(s => s.subject === a.id).reduce((x, s) => x + s.min, 0); return m ? ' · ' + fmtMin(m) : ''; })()}${a.note ? ' · ' + esc(a.note) : ''}</div></div><button class="iconbtn ghost" data-act="studySubj" data-id="${a.id}" aria-label="Estudar este assunto" style="color:${t.color}">${icon('play', 'width="14" height="14"')}</button><button class="iconbtn ghost" data-act="editSubj" data-id="${a.id}" aria-label="Editar">${icon('edit')}</button></div>`).join('') || '<p class="empty">Liste os assuntos para acompanhar o que já estudou.</p>'}</div>
+    </div>
+    <div class="card"><div class="head"><h3>${icon('check')}Tarefas</h3></div>
+      <form class="addrow" data-form="task" data-id="${t.id}"><input name="title" placeholder="Nova tarefa (ex.: Entregar fórum)" maxlength="100" required><input name="due" type="date" style="max-width:150px" aria-label="Prazo"><button class="primary">+</button></form>
+      <div class="list">${tasks.map(k => taskRow(k)).join('') || '<p class="empty">Nenhuma tarefa. Inclua exercícios, leituras e entregas, com prazo se tiver.</p>'}</div>
+    </div>
+  </div>
+  <div class="card"><div class="head"><h3>${icon('clock')}Estudos recentes</h3><button class="small" data-act="newSession" data-id="${t.id}">+ Registrar</button></div>${sess.length ? `<div class="list">${sess.map(x => sessRow(x, true)).join('')}</div>` : '<p class="empty">Nenhum estudo registrado ainda.</p>'}</div>`;
+}
+function taskRow(k, showTopic = false) {
+  const late = !k.done && k.due && k.due < today(), left = k.due ? Math.round((parse(k.due) - parse(today())) / 864e5) : null;
+  const when = k.due ? (left === 0 ? 'hoje' : left === 1 ? 'amanhã' : left > 1 && left < 8 ? `em ${left} dias` : fmtDate(k.due)) : 'sem prazo';
+  return `<div class="item"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span><div class="muted">${showTopic ? `<span style="color:${tColor(k.topic)}">●</span> ${esc(tName(k.topic))} · ` : ''}${k.subject && subjName(k.subject) ? esc(subjName(k.subject)) + ' · ' : ''}<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span></div></div><button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+}
+function subjectDialog(id) {
+  const a = state.subjects.find(x => x.id === id); if (!a) return;
+  openModal(`<h2>Assunto</h2><label>Nome</label><input name="title" required maxlength="100" value="${esc(a.title)}">
+    <label>Situação</label><select name="status">${Object.entries(SSTAT).map(([k, l]) => `<option value="${k}" ${a.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <label>Anotação (opcional)</label><input name="note" maxlength="120" value="${esc(a.note || '')}" placeholder="Ex.: rever exercícios 4 a 7">
+    <div class="actions"><button type="button" data-m="up" class="small">↑</button><button type="button" data-m="down" class="small">↓</button><button type="button" data-m="del" class="danger small">Excluir</button></div>
+    <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
+  f => { const title = f.title.value.trim(); if (!title) return false; commit(s => Object.assign(s.subjects.find(x => x.id === a.id), { title, status: f.status.value, note: f.note.value.trim() || null })); }, {
+    up: () => moveSubj(a.id, -1), down: () => moveSubj(a.id, 1),
+    del: () => { if (!confirm(`Excluir o assunto "${a.title}"? Os estudos registrados continuam no tema.`)) return; commit(s => { s.subjects = s.subjects.filter(x => x.id !== a.id); s.sessions.forEach(x => { if (x.subject === a.id) x.subject = null; }); s.tasks.forEach(x => { if (x.subject === a.id) x.subject = null; }); }); if (T.subject === a.id) { T.subject = null; saveT(); } closeModal(); }
+  });
+}
+function moveSubj(id, dir) {
+  const a = state.subjects.find(x => x.id === id), sib = subjectsOf(a.topic), i = sib.findIndex(x => x.id === id), j = i + dir;
+  if (j < 0 || j >= sib.length) return;
+  commit(s => { sib.forEach((x, k) => { s.subjects.find(y => y.id === x.id).order = k; }); s.subjects.find(y => y.id === sib[i].id).order = j; s.subjects.find(y => y.id === sib[j].id).order = i; });
+}
+function taskDialog(id) {
+  const k = state.tasks.find(x => x.id === id); if (!k) return;
+  const subs = subjectsOf(k.topic);
+  openModal(`<h2>Tarefa</h2><label>O quê</label><input name="title" required maxlength="100" value="${esc(k.title)}">
+    <div class="row"><div class="grow"><label>Prazo</label><input name="due" type="date" value="${k.due || ''}"></div><div class="grow"><label>Feita?</label><select name="done"><option value="0">Não</option><option value="1" ${k.done ? 'selected' : ''}>Sim</option></select></div></div>
+    <label>Curso / disciplina</label><select name="topic">${topicOptions(k.topic)}</select>
+    ${subs.length ? `<label>Assunto (opcional)</label><select name="subject"><option value="">—</option>${subs.map(a => `<option value="${a.id}" ${k.subject === a.id ? 'selected' : ''}>${esc(a.title)}</option>`).join('')}</select>` : ''}
+    <div class="actions"><button type="button" data-m="del" class="danger">Excluir</button><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
+  f => {
+    const title = f.title.value.trim(), topicId = f.topic.value; if (!title || !topicId) return false;
+    const subject = topicId === k.topic && f.subject ? f.subject.value || null : null;
+    commit(s => Object.assign(s.tasks.find(x => x.id === k.id), { title, due: f.due.value || null, done: f.done.value === '1', topic: topicId, subject }));
+  }, { del: () => { if (confirm('Excluir esta tarefa?')) { commit(s => { s.tasks = s.tasks.filter(x => x.id !== k.id); }); closeModal(); } } });
 }
 function topicDialog(id, parent = null) {
   const t = id ? topic(id) : null, ex = t ? descendants(t.id) : null;
   const color = t?.color || (parent && topic(parent)?.color) || COLORS[state.topics.length % COLORS.length];
-  const used = t && state.sessions.some(s => descendants(t.id).has(s.topic));
-  openModal(`<h2>${t ? 'Editar tema' : 'Novo tema'}</h2>
-    <label>Nome</label><input name="name" required maxlength="60" value="${esc(t?.name || '')}">
-    <label>Fica dentro de</label><select name="parent" ${t && kids(t.id, true).length ? 'disabled title="Tem subtemas"' : ''}>${'<option value="">— (tema principal)</option>' + topicOptions(t ? t.parent : parent, { exclude: ex, rootsOnly: true })}</select>
+  const used = t && (state.sessions.some(s => ex.has(s.topic)) || state.subjects.some(a => ex.has(a.topic)) || state.tasks.some(k => ex.has(k.topic)));
+  const pDepth = parent ? depth(parent) + 1 : 0;
+  const kindDefault = t ? kindOf(t) : parent ? (pDepth === 1 ? 'curso' : 'disciplina') : 'area';
+  // altura da subárvore, para não passar do limite de níveis ao mover
+  const h = t ? Math.max(...[...ex].map(x => depth(x) - depth(t.id))) : 0;
+  openModal(`<h2>${t ? 'Editar' : parent ? 'Novo dentro de ' + esc(topic(parent).name) : 'Nova área'}</h2>
+    <label>Nome</label><input name="name" required maxlength="60" value="${esc(t?.name || '')}" placeholder="${parent ? 'Ex.: Gestão de Projetos' : 'Ex.: Direito'}">
+    <label>Tipo</label><select name="kind">${Object.entries(TKINDS).map(([k, l]) => `<option value="${k}" ${kindDefault === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <label>Fica dentro de</label><select name="parent"><option value="">— (área principal)</option>${topicOptions(t ? t.parent : parent, { exclude: ex, maxDepth: MAXDEPTH - 2 - h })}</select>
     <label>Meta semanal (horas)</label><input name="goal" type="number" min="0" max="80" step="0.5" inputmode="decimal" value="${t ? t.goal : 0}">
     <label>Cor</label><div class="swatches">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>
-    <div class="actions">${t ? `<button type="button" data-m="up" class="small">↑</button><button type="button" data-m="down" class="small">↓</button>${!t.parent ? `<button type="button" data-m="sub" class="small">+ Subtema</button>` : ''}<button type="button" data-m="del" class="danger small">${used ? 'Arquivar' : 'Excluir'}</button>` : ''}</div>
+    ${t ? `<div class="actions"><button type="button" data-m="up" class="small">↑ Subir</button><button type="button" data-m="down" class="small">↓ Descer</button><button type="button" data-m="del" class="danger small">${used ? 'Arquivar' : 'Excluir'}</button></div>` : ''}
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => {
     const name = f.name.value.trim(); if (!name) return false;
-    const p = f.parent.value || null, goal = Math.max(0, Math.min(80, Math.round((parseFloat(String(f.goal.value).replace(',', '.')) || 0) * 2) / 2)), col = f.color.value;
+    const p = f.parent.value || null, goal = Math.max(0, Math.min(80, Math.round((parseFloat(String(f.goal.value).replace(',', '.')) || 0) * 2) / 2)), col = f.color.value, kind = f.kind.value;
+    if (p && depth(p) + 1 + h >= MAXDEPTH) { alert('Isso passaria do limite de 4 níveis.'); return false; }
+    const newId = uid();
     commit(s => {
-      if (t) { const x = s.topics.find(y => y.id === t.id); if (x.parent !== p) x.order = Math.max(0, ...s.topics.map(y => y.order)) + 1; Object.assign(x, { name, parent: p, goal, color: col }); }
-      else s.topics.push({ id: uid(), name, parent: p, color: col, goal, archived: false, order: Math.max(0, ...s.topics.map(y => y.order)) + 1 });
+      if (t) { const x = s.topics.find(y => y.id === t.id); if (x.parent !== p) x.order = Math.max(0, ...s.topics.map(y => y.order)) + 1; Object.assign(x, { name, parent: p, goal, color: col, kind }); }
+      else s.topics.push({ id: newId, name, parent: p, color: col, goal, archived: false, order: Math.max(0, ...s.topics.map(y => y.order)) + 1, kind });
     });
     if (p) { open.add(p); saveOpen(); render(); }
   }, {
     up: () => moveTopic(t.id, -1), down: () => moveTopic(t.id, 1),
-    sub: () => { closeModal(); topicDialog(null, t.id); },
     del: () => {
-      if (used) { if (!confirm(`Arquivar "${t.name}"? Os estudos registrados continuam nos relatórios.`)) return; commit(s => { for (const id of descendants(t.id)) s.topics.find(y => y.id === id).archived = true; }); }
-      else { if (!confirm(`Excluir "${t.name}"${kids(t.id, true).length ? ' e seus subtemas' : ''}?`)) return; const ids = descendants(t.id); commit(s => { s.topics = s.topics.filter(y => !ids.has(y.id)); s.events.forEach(e => { if (ids.has(e.topic)) e.topic = null; }); }); if (ids.has(T.topic)) { T.topic = null; saveT(); } }
-      closeModal();
+      if (used) { if (!confirm(`Arquivar "${t.name}"? Estudos, assuntos e tarefas continuam guardados.`)) return; commit(s => { for (const id of ex) s.topics.find(y => y.id === id).archived = true; }); }
+      else { if (!confirm(`Excluir "${t.name}"${kids(t.id, true).length ? ' e o que está dentro' : ''}?`)) return; commit(s => { s.topics = s.topics.filter(y => !ex.has(y.id)); s.events.forEach(e => { if (ex.has(e.topic)) e.topic = null; }); }); if (ex.has(T.topic)) { T.topic = null; saveT(); } }
+      closeModal(); if (tab === 'tema' && ex.has(curTopic)) { curTopic = t.parent; if (!curTopic) tab = 'temas'; render(); }
     }
   });
 }
@@ -491,7 +593,12 @@ function viewAgenda() {
   const next = sorted.filter(e => e.date >= today() && !e.done), past = sorted.filter(e => e.date < today() || e.done).reverse().slice(0, 40);
   const check = e => `<input type="checkbox" data-act="doneEvent" data-id="${e.id}" ${e.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feito">`;
   const rowC = e => evRow(e).replace('</div><button', `</div>${check(e)}<button`);
-  return `<div class="card"><div class="head"><h3>${icon('cal')}Próximos</h3><button class="primary small" data-act="newEvent">+ Compromisso</button></div>
+  const pend = state.tasks.filter(k => !k.done && topic(k.topic)).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
+  const doneT = state.tasks.filter(k => k.done && topic(k.topic)).slice(-30).reverse();
+  return `<div class="card"><div class="head"><h3>${icon('check')}Tarefas</h3><span class="muted">${pend.length} pendente${pend.length === 1 ? '' : 's'}</span></div>
+    ${pend.length ? `<div class="list">${pend.map(k => taskRow(k, true)).join('')}</div>` : '<p class="empty">Nenhuma tarefa pendente. Crie tarefas dentro de cada curso ou disciplina, em Temas.</p>'}
+    ${doneT.length ? `<details style="margin-top:8px"><summary class="muted">Feitas (${doneT.length})</summary><div class="list">${doneT.map(k => taskRow(k, true)).join('')}</div></details>` : ''}</div>
+  <div class="card"><div class="head"><h3>${icon('cal')}Compromissos</h3><button class="primary small" data-act="newEvent">+ Compromisso</button></div>
     ${next.length ? next.map(rowC).join('') : '<p class="empty">Nada marcado. Anote provas, aulas, entregas e revisões.</p>'}</div>
     ${past.length ? `<div class="card"><details><summary><b>Feitos e passados</b></summary>${past.map(rowC).join('')}</details></div>` : ''}`;
 }
@@ -537,15 +644,18 @@ function viewRelatorios() {
     ${ss.length ? `<div class="list">${(() => { let h = '', last = ''; for (const x of ss) { if (x.date !== last) { h += `<p class="muted" style="margin:12px 0 2px;font-weight:600">${longDate(x.date)}</p>`; last = x.date; } h += sessRow(x); } return h; })()}</div>` : '<p class="empty">Nenhuma sessão neste mês.</p>'}</div>
   <div class="card"><div class="head"><h3>Backup</h3></div><div class="row"><button data-act="export" class="grow">Exportar (JSON)</button><button data-act="import" class="grow">Importar</button></div><p class="muted" style="margin-top:8px">Importar substitui todos os dados do Fichário pelos do arquivo.</p></div>`;
 }
-function sessionDialog(id) {
-  const x = id ? state.sessions.find(s => s.id === id) : null;
+function sessionDialog(id, topicId) {
+  const x = id ? state.sessions.find(s => s.id === id) : null, t0 = x?.topic || topicId || T.topic;
+  const subOpts = (tid, sel) => `<option value="">—</option>` + (tid ? subjectsOf(tid).map(a => `<option value="${a.id}" ${sel === a.id ? 'selected' : ''}>${esc(a.title)}</option>`).join('') : '');
+  setTimeout(() => { const f = $('modal').querySelector('form'); if (f?.topic) f.topic.onchange = () => { f.subject.innerHTML = subOpts(f.topic.value, null); }; });
   openModal(`<h2>${x ? 'Editar estudo' : 'Registrar estudo'}</h2>
-    <label>Tema</label><select name="topic" required>${topicOptions(x?.topic || T.topic, { blank: 'Escolha…' })}</select>
+    <label>Tema</label><select name="topic" required>${topicOptions(t0, { blank: 'Escolha…' })}</select>
+    <label>Assunto (opcional)</label><select name="subject">${subOpts(t0, x?.subject)}</select>
     <div class="row"><div class="grow"><label>Data</label><input name="date" type="date" required value="${x?.date || today()}"></div><div class="grow"><label>Minutos</label><input name="min" type="number" min="1" max="1440" required inputmode="numeric" value="${x?.min || 30}"></div></div>
     <label>Anotação (opcional)</label><input name="note" maxlength="120" value="${esc(x?.note || '')}" placeholder="Ex.: capítulo 3, exercícios">
     <div class="actions">${x ? '<button type="button" data-m="del" class="danger">Excluir</button>' : ''}<button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => {
-    const v = { topic: f.topic.value, date: f.date.value, min: Math.round(+f.min.value), note: f.note.value.trim() || null };
+    const v = { topic: f.topic.value, subject: f.subject.value || null, date: f.date.value, min: Math.round(+f.min.value), note: f.note.value.trim() || null };
     if (!v.topic || !DATE.test(v.date) || !(v.min >= 1 && v.min <= 1440)) { alert('Confira tema, data e minutos.'); return false; }
     commit(s => { if (x) Object.assign(s.sessions.find(y => y.id === x.id), v); else s.sessions.push({ id: uid(), start: null, kind: 'manual', ...v }); });
   }, { del: () => { if (confirm('Excluir este registro?')) { commit(s => { s.sessions = s.sessions.filter(y => y.id !== x.id); }); closeModal(); } } });
@@ -589,10 +699,16 @@ $('content').addEventListener('click', e => {
     case 'skip': complete(); break;
     case 'finish': finishEarly(); break;
     case 'settings': settingsDialog(); break;
-    case 'newSession': sessionDialog(); break;
+    case 'newSession': sessionDialog(null, id); break;
+    case 'openTopic': curTopic = id; go('tema'); break;
+    case 'newChild': topicDialog(null, id); break;
+    case 'cycleSubj': commit(s => { const a = s.subjects.find(x => x.id === id); a.status = { todo: 'doing', doing: 'done', done: 'todo' }[a.status]; }); break;
+    case 'editSubj': subjectDialog(id); break;
+    case 'studySubj': { const a = state.subjects.find(x => x.id === id); T.topic = a.topic; T.subject = a.id; saveT(); if (T.phase !== 'focus' && !T.running) setPhase('focus'); go('pomodoro'); break; }
+    case 'editTask': taskDialog(id); break;
     case 'editSession': sessionDialog(id); break;
     case 'fold': open.has(id) ? open.delete(id) : open.add(id); saveOpen(); render(); break;
-    case 'study': T.topic = id; saveT(); if (T.phase !== 'focus' && !T.running) setPhase('focus'); go('pomodoro'); break;
+    case 'study': if (T.topic !== id) T.subject = null; T.topic = id; saveT(); if (T.phase !== 'focus' && !T.running) setPhase('focus'); go('pomodoro'); break;
     case 'newTopic': topicDialog(); break;
     case 'editTopic': topicDialog(id); break;
     case 'unarchive': commit(s => { const t = s.topics.find(x => x.id === id); t.archived = false; if (t.parent && s.topics.find(x => x.id === t.parent)?.archived) t.parent = null; }); break;
@@ -602,9 +718,18 @@ $('content').addEventListener('click', e => {
     case 'import': importData(); break;
   }
 });
+$('content').addEventListener('submit', e => {
+  const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault();
+  const title = f.title.value.trim(), tid = f.dataset.id; if (!title) return;
+  if (f.dataset.form === 'subject') commit(s => s.subjects.push({ id: uid(), topic: tid, title, status: 'todo', order: Math.max(-1, ...s.subjects.filter(a => a.topic === tid).map(a => a.order)) + 1, note: null }));
+  else commit(s => s.tasks.push({ id: uid(), topic: tid, title, due: f.due.value || null, done: false, subject: null }));
+  setTimeout(() => $('content').querySelector(`form[data-form="${f.dataset.form}"] input[name=title]`)?.focus());
+});
 $('content').addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'ptopic') { T.topic = t.value || null; saveT(); }
+  if (t.id === 'ptopic') { T.topic = t.value || null; T.subject = null; saveT(); render(); }
+  if (t.id === 'psubj') { T.subject = t.value || null; saveT(); }
+  if (t.dataset.act === 'doneTask') commit(s => { s.tasks.find(x => x.id === t.dataset.id).done = t.checked; });
   if (t.dataset.act === 'doneEvent') commit(s => { s.events.find(x => x.id === t.dataset.id).done = t.checked; });
 });
 function exportData() {
@@ -615,7 +740,7 @@ function exportData() {
 function importData() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/json,.json';
   i.onchange = async () => {
-    try { const d = JSON.parse(await i.files[0].text()); if (!valid(d)) { alert('Arquivo incompatível. Nada foi alterado.'); return; } if (!confirm('Substituir todos os dados do Fichário pelos do arquivo?')) return; commit(s => { Object.keys(s).forEach(k => delete s[k]); Object.assign(s, d); }); }
+    try { const d = normalize(JSON.parse(await i.files[0].text())); if (!valid(d)) { alert('Arquivo incompatível. Nada foi alterado.'); return; } if (!confirm('Substituir todos os dados do Fichário pelos do arquivo?')) return; commit(s => { Object.keys(s).forEach(k => delete s[k]); Object.assign(s, d); }); }
     catch { alert('Não consegui ler o arquivo. Nada foi alterado.'); }
   };
   i.click();
