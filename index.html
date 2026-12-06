@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="3"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="4"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 :root{--bg:#f3eee5;--card:#fffcf6;--line:#e6dccb;--ink:#22383a;--muted:#7b7f76;--teal:#1f4a4f;--teal2:#2b6166;--gold:#f3d58f;--lilac:#a59cc9;--coral:#e8a07a;--sage:#93b38c;--sky:#7fa9b8}
@@ -142,6 +142,7 @@ nav#nav .on{background:var(--teal);color:#fff;border-color:var(--teal)}
 .st{width:26px;height:26px;border-radius:50%;padding:0;flex:none;font-size:13px;line-height:1;display:grid;place-items:center;background:#fff;border:2px solid #cfc3ae;color:#fff}
 .st-doing{border-color:#d9a35f;color:#d9a35f;background:#fff6e6}
 .st-done{background:var(--teal);border-color:var(--teal)}
+.strong{font-weight:600}
 .strike{text-decoration:line-through;color:var(--muted)}
 /* relatórios */
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center}
@@ -178,6 +179,6 @@ dialog .actions .grow{flex:1}
 <button id="mini" class="mini" hidden></button>
 <dialog id="modal"></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'))</script>
 </body></html>

@@ -81,9 +81,10 @@ function seedTopics() {
 }
 const defaultSettings = () => ({ focus: 25, short: 5, long: 15, every: 4, sound: true, auto: false });
 const initial = () => ({ version: 1, topics: seedTopics(), sessions: [], events: [], subjects: [], tasks: [], settings: defaultSettings() });
-const TKINDS = { area: 'Área', curso: 'Curso', disciplina: 'Disciplina', outro: 'Tema' };
+const TKINDS = { area: 'Área', curso: 'Curso', modulo: 'Módulo', disciplina: 'Disciplina', outro: 'Outro' };
+const KIND_BY_DEPTH = ['area', 'curso', 'modulo', 'disciplina', 'disciplina', 'disciplina'];
 const SSTAT = { todo: 'A estudar', doing: 'Estudando', done: 'Concluído' };
-const MAXDEPTH = 4;
+const MAXDEPTH = 6;
 // Dados antigos (sem assuntos/tarefas) ganham as listas vazias
 function normalize(s) { if (s && typeof s === 'object') { if (!Array.isArray(s.subjects)) s.subjects = []; if (!Array.isArray(s.tasks)) s.tasks = []; } return s; }
 
@@ -94,7 +95,7 @@ function valid(s) {
     const okT = t => t && ID.test(t.id) && typeof t.name === 'string' && (t.parent === null || ids.has(t.parent)) && COLOR.test(t.color) && typeof t.goal === 'number' && t.goal >= 0 && typeof t.archived === 'boolean' && typeof t.order === 'number' && (t.kind == null || t.kind in TKINDS);
     const okS = x => x && ID.test(x.id) && ID.test(x.topic) && DATE.test(x.date) && typeof x.min === 'number' && x.min > 0 && x.min <= 1440 && ['pomodoro', 'manual'].includes(x.kind) && (x.note == null || typeof x.note === 'string') && (x.subject == null || ID.test(x.subject));
     const okE = e => e && ID.test(e.id) && typeof e.title === 'string' && DATE.test(e.date) && e.kind in KINDS && (e.topic === null || ID.test(e.topic)) && typeof e.done === 'boolean' && (e.time == null || /^\d{2}:\d{2}$/.test(e.time));
-    const okA = a => a && ID.test(a.id) && ID.test(a.topic) && typeof a.title === 'string' && a.status in SSTAT && typeof a.order === 'number' && (a.note == null || typeof a.note === 'string');
+    const okA = a => a && ID.test(a.id) && ID.test(a.topic) && typeof a.title === 'string' && a.status in SSTAT && typeof a.order === 'number' && (a.note == null || typeof a.note === 'string') && (a.parent == null || ID.test(a.parent));
     const okK = k => k && ID.test(k.id) && ID.test(k.topic) && typeof k.title === 'string' && typeof k.done === 'boolean' && (k.due == null || DATE.test(k.due)) && (k.subject == null || ID.test(k.subject));
     const st = s.settings, okSet = ['focus', 'short', 'long', 'every'].every(k => Number.isInteger(st[k]) && st[k] >= 1 && st[k] <= 180) && typeof st.sound === 'boolean' && typeof st.auto === 'boolean';
     return s.topics.every(okT) && s.sessions.every(okS) && s.events.every(okE) && s.subjects.every(okA) && s.tasks.every(okK) && okSet;
@@ -210,8 +211,10 @@ const pathOf = id => { const out = []; let t = topic(id), g = 0; while (t && g++
 const depth = id => pathOf(id).length - 1;
 const tName = id => { const p = pathOf(id); if (!p.length) return 'Tema removido'; return p.slice(-2).map(t => t.name).join(' › '); };
 const tColor = id => topic(id)?.color || '#9a9a8f';
-const kindOf = t => t.kind || (t.parent ? 'outro' : 'area');
+const kindOf = t => t.kind || (t.parent ? 'curso' : 'area');
 const subjectsOf = id => state.subjects.filter(a => a.topic === id).sort(byOrder);
+const subjKids = (tid, pid) => state.subjects.filter(a => a.topic === tid && (a.parent || null) === pid).sort(byOrder);
+const subjDesc = id => { const out = new Set([id]); let grow = true; while (grow) { grow = false; for (const a of state.subjects) if (a.parent && out.has(a.parent) && !out.has(a.id)) { out.add(a.id); grow = true; } } return out; };
 const subjName = id => state.subjects.find(a => a.id === id)?.title;
 function topicOptions(sel, { blank = false, exclude = null, maxDepth = 99 } = {}) {
   let h = blank ? `<option value="">${blank === true ? '—' : esc(blank)}</option>` : '';
@@ -381,7 +384,7 @@ function viewPomodoro() {
     <div class="ring"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="none" stroke="#ffffff22" stroke-width="10"/><circle id="ringbar" cx="100" cy="100" r="92" fill="none" stroke="${T.phase === 'focus' ? '#f3d58f' : '#93b38c'}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - rem / total)}"/></svg>
       <div class="time"><b id="clock">${mmss(rem)}</b><span>${T.phase === 'focus' ? (T.running ? 'concentrada' : 'pronta para focar') : 'respire, alongue, beba água'}</span></div></div>
     <select id="ptopic" data-act="ptopic" aria-label="Tema">${topicOptions(T.topic, { blank: 'Escolha o tema…' })}</select>
-    ${T.topic && subjectsOf(T.topic).length ? `<select id="psubj" aria-label="Assunto" style="margin-top:8px"><option value="">Assunto (opcional)</option>${subjectsOf(T.topic).map(a => `<option value="${a.id}" ${T.subject === a.id ? 'selected' : ''}>${a.status === 'done' ? '✓ ' : ''}${esc(a.title)}</option>`).join('')}</select>` : ''}
+    ${T.topic && subjectsOf(T.topic).length ? `<select id="psubj" aria-label="Assunto" style="margin-top:8px"><option value="">Assunto (opcional)</option>${(() => { const walk = (pid, d) => subjKids(T.topic, pid).map(a => `<option value="${a.id}" ${T.subject === a.id ? 'selected' : ''}>${'\u2003'.repeat(d)}${a.status === 'done' ? '✓ ' : ''}${esc(a.title)}</option>` + walk(a.id, d + 1)).join(''); return walk(null, 0); })()}</select>` : ''}
     <div class="ctl">
       <button class="go" data-act="toggle">${T.running ? 'Pausar' : (rem < total ? 'Continuar' : 'Começar')}</button>
       ${rem < total || T.running ? `<button data-act="finish">${T.phase === 'focus' ? 'Encerrar' : 'Pular pausa'}</button>` : `<button data-act="skip">Pular</button>`}
@@ -484,23 +487,23 @@ function viewTema() {
   const subs = subjectsOf(t.id), doneS = subs.filter(a => a.status === 'done').length;
   const tasks = state.tasks.filter(k => k.topic === t.id).sort((a, b) => (a.done - b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
   const sess = state.sessions.filter(s => ids.has(s.topic)).sort((a, b) => b.date.localeCompare(a.date) || (b.start || '').localeCompare(a.start || '')).slice(0, 8);
-  const canChild = path.length < MAXDEPTH;
-  const childLabel = depth(t.id) === 0 ? 'curso ou disciplina' : 'disciplina ou módulo';
+  const canChild = path.length < MAXDEPTH && (kindOf(t) !== 'disciplina' || ch.length > 0);
+  const nextKind = KIND_BY_DEPTH[Math.min(depth(t.id) + 1, 5)], childLabel = TKINDS[nextKind].toLowerCase();
   const chRow = c => { const meta = topicMeta(c), m = minutes(descendants(c.id), wk.from, wk.to); return `<div class="item" style="cursor:pointer" data-act="openTopic" data-id="${c.id}"><span class="hash" style="color:${c.color};font:700 18px Georgia">#</span><div class="grow"><b>${esc(c.name)}</b> <span class="pill">${TKINDS[kindOf(c)]}</span><div class="muted">${fmtMin(m)} esta semana${meta.subs ? ` · ${meta.done}/${meta.subs} assuntos` : ''}${meta.tasks ? ` · ${meta.tasks} tarefa${meta.tasks > 1 ? 's' : ''}` : ''}</div>${meta.subs ? `<div class="bar" style="margin-top:6px"><i style="width:${meta.done / meta.subs * 100}%;background:${c.color}"></i></div>` : ''}</div><span class="muted">›</span></div>`; };
   return `<div class="crumbs"><button class="link" data-tab="temas">Temas</button>${path.slice(0, -1).map(p => ` › <button class="link" data-act="openTopic" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div>
   <div class="card topichead" style="background:${t.color}">
     <div class="row between"><div class="grow"><span class="pill" style="background:#ffffff33;color:#fff">${TKINDS[kindOf(t)]}</span><h2 style="margin-top:6px;font-size:26px">${esc(t.name)}</h2></div>
     <button class="iconbtn" style="background:#ffffff26;color:#fff;border:0" data-act="editTopic" data-id="${t.id}" aria-label="Editar">${icon('edit')}</button></div>
     <div class="kpis" style="margin-top:14px"><div><b>${fmtMin(wkMin)}</b><span>esta semana${t.goal ? ' de ' + fmtMin(t.goal * 60) : ''}</span></div><div><b>${fmtMin(total)}</b><span>no total</span></div><div><b>${subs.length ? Math.round(doneS / subs.length * 100) + '%' : '—'}</b><span>dos assuntos</span></div></div>
-    <div class="row" style="margin-top:14px"><button class="go grow" data-act="study" data-id="${t.id}">${icon('play', 'width="14" height="14" style="vertical-align:-2px;margin-right:6px"')}Estudar agora</button>${canChild ? `<button class="ghostw" data-act="newChild" data-id="${t.id}">+ ${cap(childLabel.split(' ')[0])}</button>` : ''}</div>
+    <div class="row" style="margin-top:14px"><button class="go grow" data-act="study" data-id="${t.id}">${icon('play', 'width="14" height="14" style="vertical-align:-2px;margin-right:6px"')}Estudar agora</button>${canChild ? `<button class="ghostw" data-act="newChild" data-id="${t.id}">+ ${TKINDS[nextKind]}</button>` : ''}</div>
   </div>
-  ${ch.length || canChild ? `<div class="card"><div class="head"><h3>${icon('layers')}${depth(t.id) === 0 ? 'Cursos e disciplinas' : 'Dentro deste ' + TKINDS[kindOf(t)].toLowerCase()}</h3>${canChild ? `<button class="small" data-act="newChild" data-id="${t.id}">+ Adicionar</button>` : ''}</div>
-    ${ch.length ? `<div class="list">${ch.map(chRow).join('')}</div>` : `<p class="empty">Nada aqui ainda. Toque em + Adicionar para incluir ${depth(t.id) === 0 ? 'um curso ou disciplina' : 'uma disciplina ou módulo'}.</p>`}</div>` : ''}
+  ${ch.length || canChild ? `<div class="card"><div class="head"><h3>${icon('layers')}${(() => { const ks = [...new Set(ch.map(kindOf))]; const pl = { area: 'Áreas', curso: 'Cursos', modulo: 'Módulos', disciplina: 'Disciplinas', outro: 'Itens' }; return ks.length === 1 ? pl[ks[0]] : ch.length ? 'Dentro de ' + esc(t.name) : pl[nextKind]; })()}</h3>${canChild ? `<button class="small" data-act="newChild" data-id="${t.id}">+ Adicionar</button>` : ''}</div>
+    ${ch.length ? `<div class="list">${ch.map(chRow).join('')}</div>` : `<p class="empty">Nada aqui ainda. Toque em + Adicionar para incluir ${nextKind === 'disciplina' ? 'uma disciplina' : 'um ' + childLabel}.</p>`}</div>` : ''}
   <div class="grid2">
     <div class="card"><div class="head"><h3>${icon('book')}Assuntos ${subs.length ? `<span class="muted" style="font:13px system-ui">${doneS}/${subs.length}</span>` : ''}</h3></div>
       ${subs.length ? `<div class="bar" style="margin:-4px 0 8px"><i style="width:${doneS / subs.length * 100}%;background:${t.color}"></i></div>` : ''}
       <form class="addrow" data-form="subject" data-id="${t.id}"><input name="title" placeholder="Novo assunto (ex.: Capítulo 2 – Orçamento)" maxlength="100" required><button class="primary">+</button></form>
-      <div class="list">${subs.map(a => `<div class="item"><button class="st st-${a.status}" data-act="cycleSubj" data-id="${a.id}" title="Mudar situação">${a.status === 'done' ? '✓' : a.status === 'doing' ? '◐' : ''}</button><div class="grow"><span class="${a.status === 'done' ? 'strike' : ''}">${esc(a.title)}</span><div class="muted">${SSTAT[a.status]}${(() => { const m = state.sessions.filter(s => s.subject === a.id).reduce((x, s) => x + s.min, 0); return m ? ' · ' + fmtMin(m) : ''; })()}${a.note ? ' · ' + esc(a.note) : ''}</div></div><button class="iconbtn ghost" data-act="studySubj" data-id="${a.id}" aria-label="Estudar este assunto" style="color:${t.color}">${icon('play', 'width="14" height="14"')}</button><button class="iconbtn ghost" data-act="editSubj" data-id="${a.id}" aria-label="Editar">${icon('edit')}</button></div>`).join('') || '<p class="empty">Liste os assuntos para acompanhar o que já estudou.</p>'}</div>
+      <div class="list">${(() => { const walk = (pid, d) => subjKids(t.id, pid).map(a => subjRow(a, d) + walk(a.id, d + 1)).join(''); return walk(null, 0); })() || '<p class="empty">Liste os assuntos para acompanhar o que já estudou.</p>'}</div>
     </div>
     <div class="card"><div class="head"><h3>${icon('check')}Tarefas</h3></div>
       <form class="addrow" data-form="task" data-id="${t.id}"><input name="title" placeholder="Nova tarefa (ex.: Entregar fórum)" maxlength="100" required><input name="due" type="date" style="max-width:150px" aria-label="Prazo"><button class="primary">+</button></form>
@@ -508,6 +511,10 @@ function viewTema() {
     </div>
   </div>
   <div class="card"><div class="head"><h3>${icon('clock')}Estudos recentes</h3><button class="small" data-act="newSession" data-id="${t.id}">+ Registrar</button></div>${sess.length ? `<div class="list">${sess.map(x => sessRow(x, true)).join('')}</div>` : '<p class="empty">Nenhum estudo registrado ainda.</p>'}</div>`;
+}
+function subjRow(a, d = 0) {
+  const kidsN = state.subjects.filter(x => x.parent === a.id).length, m = state.sessions.filter(x => subjDesc(a.id).has(x.subject)).reduce((x, y) => x + y.min, 0);
+  return `<div class="item" style="padding-left:${d * 26}px"><button class="st st-${a.status}" data-act="cycleSubj" data-id="${a.id}" title="Mudar situação">${a.status === 'done' ? '✓' : a.status === 'doing' ? '◐' : ''}</button><div class="grow"><span class="${a.status === 'done' ? 'strike' : ''}${d ? '' : ' strong'}">${esc(a.title)}</span><div class="muted">${SSTAT[a.status]}${kidsN ? ` · ${kidsN} subassunto${kidsN > 1 ? 's' : ''}` : ''}${m ? ' · ' + fmtMin(m) : ''}${a.note ? ' · ' + esc(a.note) : ''}</div></div><button class="iconbtn ghost" data-act="studySubj" data-id="${a.id}" aria-label="Estudar este assunto" style="color:${tColor(a.topic)}">${icon('play', 'width="14" height="14"')}</button><button class="iconbtn ghost" data-act="editSubj" data-id="${a.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
 function taskRow(k, showTopic = false) {
   const late = !k.done && k.due && k.due < today(), left = k.due ? Math.round((parse(k.due) - parse(today())) / 864e5) : null;
@@ -519,15 +526,23 @@ function subjectDialog(id) {
   openModal(`<h2>Assunto</h2><label>Nome</label><input name="title" required maxlength="100" value="${esc(a.title)}">
     <label>Situação</label><select name="status">${Object.entries(SSTAT).map(([k, l]) => `<option value="${k}" ${a.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label>Anotação (opcional)</label><input name="note" maxlength="120" value="${esc(a.note || '')}" placeholder="Ex.: rever exercícios 4 a 7">
+    <label>Novo subassunto (opcional)</label><input name="child" maxlength="100" placeholder="Ex.: Ensaio a vazio">
+    ${subjKids(a.topic, a.id).length ? `<p class="muted" style="margin-top:4px">Já tem: ${subjKids(a.topic, a.id).map(x => esc(x.title)).join(', ')}</p>` : ''}
     <div class="actions"><button type="button" data-m="up" class="small">↑</button><button type="button" data-m="down" class="small">↓</button><button type="button" data-m="del" class="danger small">Excluir</button></div>
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
-  f => { const title = f.title.value.trim(); if (!title) return false; commit(s => Object.assign(s.subjects.find(x => x.id === a.id), { title, status: f.status.value, note: f.note.value.trim() || null })); }, {
+  f => {
+    const title = f.title.value.trim(), child = f.child.value.trim(); if (!title) return false;
+    commit(s => {
+      Object.assign(s.subjects.find(x => x.id === a.id), { title, status: f.status.value, note: f.note.value.trim() || null });
+      if (child) s.subjects.push({ id: uid(), topic: a.topic, parent: a.id, title: child, status: 'todo', order: Math.max(-1, ...s.subjects.filter(x => x.parent === a.id).map(x => x.order)) + 1, note: null });
+    });
+  }, {
     up: () => moveSubj(a.id, -1), down: () => moveSubj(a.id, 1),
-    del: () => { if (!confirm(`Excluir o assunto "${a.title}"? Os estudos registrados continuam no tema.`)) return; commit(s => { s.subjects = s.subjects.filter(x => x.id !== a.id); s.sessions.forEach(x => { if (x.subject === a.id) x.subject = null; }); s.tasks.forEach(x => { if (x.subject === a.id) x.subject = null; }); }); if (T.subject === a.id) { T.subject = null; saveT(); } closeModal(); }
+    del: () => { const ids = subjDesc(a.id); if (!confirm(`Excluir o assunto "${a.title}"${ids.size > 1 ? ' e seus subassuntos' : ''}? Os estudos registrados continuam na disciplina.`)) return; commit(s => { s.subjects = s.subjects.filter(x => !ids.has(x.id)); s.sessions.forEach(x => { if (ids.has(x.subject)) x.subject = null; }); s.tasks.forEach(x => { if (ids.has(x.subject)) x.subject = null; }); }); if (ids.has(T.subject)) { T.subject = null; saveT(); } closeModal(); }
   });
 }
 function moveSubj(id, dir) {
-  const a = state.subjects.find(x => x.id === id), sib = subjectsOf(a.topic), i = sib.findIndex(x => x.id === id), j = i + dir;
+  const a = state.subjects.find(x => x.id === id), sib = subjKids(a.topic, a.parent || null), i = sib.findIndex(x => x.id === id), j = i + dir;
   if (j < 0 || j >= sib.length) return;
   commit(s => { sib.forEach((x, k) => { s.subjects.find(y => y.id === x.id).order = k; }); s.subjects.find(y => y.id === sib[i].id).order = j; s.subjects.find(y => y.id === sib[j].id).order = i; });
 }
@@ -550,7 +565,7 @@ function topicDialog(id, parent = null) {
   const color = t?.color || (parent && topic(parent)?.color) || COLORS[state.topics.length % COLORS.length];
   const used = t && (state.sessions.some(s => ex.has(s.topic)) || state.subjects.some(a => ex.has(a.topic)) || state.tasks.some(k => ex.has(k.topic)));
   const pDepth = parent ? depth(parent) + 1 : 0;
-  const kindDefault = t ? kindOf(t) : parent ? (pDepth === 1 ? 'curso' : 'disciplina') : 'area';
+  const kindDefault = t ? kindOf(t) : KIND_BY_DEPTH[Math.min(pDepth, 5)];
   // altura da subárvore, para não passar do limite de níveis ao mover
   const h = t ? Math.max(...[...ex].map(x => depth(x) - depth(t.id))) : 0;
   openModal(`<h2>${t ? 'Editar' : parent ? 'Novo dentro de ' + esc(topic(parent).name) : 'Nova área'}</h2>
@@ -564,7 +579,7 @@ function topicDialog(id, parent = null) {
   f => {
     const name = f.name.value.trim(); if (!name) return false;
     const p = f.parent.value || null, goal = Math.max(0, Math.min(80, Math.round((parseFloat(String(f.goal.value).replace(',', '.')) || 0) * 2) / 2)), col = f.color.value, kind = f.kind.value;
-    if (p && depth(p) + 1 + h >= MAXDEPTH) { alert('Isso passaria do limite de 4 níveis.'); return false; }
+    if (p && depth(p) + 1 + h >= MAXDEPTH) { alert('Isso passaria do limite de 6 níveis.'); return false; }
     const newId = uid();
     commit(s => {
       if (t) { const x = s.topics.find(y => y.id === t.id); if (x.parent !== p) x.order = Math.max(0, ...s.topics.map(y => y.order)) + 1; Object.assign(x, { name, parent: p, goal, color: col, kind }); }
