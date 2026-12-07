@@ -99,7 +99,7 @@ function valid(s) {
     const okS = x => x && ID.test(x.id) && ID.test(x.topic) && DATE.test(x.date) && typeof x.min === 'number' && x.min > 0 && x.min <= 1440 && ['pomodoro', 'manual'].includes(x.kind) && (x.note == null || typeof x.note === 'string') && (x.subject == null || ID.test(x.subject));
     const okE = e => e && ID.test(e.id) && typeof e.title === 'string' && DATE.test(e.date) && e.kind in KINDS && (e.topic === null || ID.test(e.topic)) && typeof e.done === 'boolean' && (e.time == null || /^\d{2}:\d{2}$/.test(e.time));
     const okA = a => a && ID.test(a.id) && ID.test(a.topic) && typeof a.title === 'string' && a.status in SSTAT && typeof a.order === 'number' && (a.note == null || typeof a.note === 'string') && (a.parent == null || ID.test(a.parent));
-    const okK = k => k && ID.test(k.id) && ID.test(k.topic) && typeof k.title === 'string' && typeof k.done === 'boolean' && (k.week == null || DATE.test(k.week)) && (k.day == null || DATE.test(k.day)) && (k.due == null || DATE.test(k.due)) && (k.subject == null || ID.test(k.subject));
+    const okK = k => k && ID.test(k.id) && ID.test(k.topic) && typeof k.title === 'string' && typeof k.done === 'boolean' && (k.week == null || DATE.test(k.week)) && (k.day == null || DATE.test(k.day)) && (k.due == null || DATE.test(k.due)) && (k.subject == null || ID.test(k.subject)) && (k.est == null || (Number.isInteger(k.est) && k.est >= 1 && k.est <= 1440));
     const st = s.settings, okSet = ['focus', 'short', 'long', 'every'].every(k => Number.isInteger(st[k]) && st[k] >= 1 && st[k] <= 180) && typeof st.sound === 'boolean' && typeof st.auto === 'boolean';
     return s.topics.every(okT) && s.sessions.every(okS) && s.events.every(okE) && s.subjects.every(okA) && s.tasks.every(okK) && okSet;
   } catch { return false; }
@@ -591,7 +591,7 @@ function subjRow(a, d = 0) {
 function taskRow(k, showTopic = false, hideSubj = false, indent = 0, hidePin = false) {
   const late = !k.done && k.due && k.due < today(), left = k.due ? Math.round((parse(k.due) - parse(today())) / 864e5) : null;
   const when = k.due ? (left === 0 ? 'hoje' : left === 1 ? 'amanhã' : left > 1 && left < 8 ? `em ${left} dias` : fmtDate(k.due)) : '';
-  return `<div class="item ${indent ? 'subtask' : ''}" style="${indent ? `padding-left:${indent}px` : ''}"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span>${(() => { const bits = []; if (showTopic) bits.push(`<span style="color:${tColor(k.topic)}">●</span> ${esc(tName(k.topic))}`); if (!hideSubj && k.subject && subjName(k.subject)) bits.push(`<span class="tag" style="--c:${tColor(k.topic)}">🏷 ${esc(subjName(k.subject))}</span>`); if (when) bits.push(`<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span>`); return bits.length ? `<div class="muted">${bits.join(' · ')}</div>` : ''; })()}</div>${hidePin || (k.done && !k.week) ? '' : (() => { const cur = weekStart(today()), on = k.week === cur, fut = k.week && k.week > cur;
+  return `<div class="item ${indent ? 'subtask' : ''}" style="${indent ? `padding-left:${indent}px` : ''}"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span>${(() => { const bits = []; if (showTopic) bits.push(`<span style="color:${tColor(k.topic)}">●</span> ${esc(tName(k.topic))}`); if (!hideSubj && k.subject && subjName(k.subject)) bits.push(`<span class="tag" style="--c:${tColor(k.topic)}">🏷 ${esc(subjName(k.subject))}</span>`); if (when) bits.push(`<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span>`); if (k.est) bits.push(`⏱ ${fmtMin(k.est)}`); return bits.length ? `<div class="muted">${bits.join(' · ')}</div>` : ''; })()}</div>${hidePin || (k.done && !k.week) ? '' : (() => { const cur = weekStart(today()), on = k.week === cur, fut = k.week && k.week > cur;
     const lbl = on ? `Sem ${isoWeek(cur)}${k.day ? ' · ' + WD[(parse(k.day).getDay() + 6) % 7] : ''}` : fut ? `Sem ${isoWeek(k.week)}` : `+ Sem ${isoWeek(cur)}`;
     return `<button class="pin ${on || fut ? 'on' : ''}" data-act="pinTask" data-id="${k.id}" title="${on ? 'Tirar da semana ' + isoWeek(cur) : 'Colocar na semana ' + isoWeek(cur)}">${lbl}</button>`; })()}<button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
@@ -677,6 +677,7 @@ function taskDialog(id) {
   const subs = subjectsOf(k.topic);
   openModal(`<h2>Tarefa</h2><label>O quê</label><input name="title" required maxlength="100" value="${esc(k.title)}">
     <div class="row"><div class="grow"><label>Prazo</label><input name="due" type="date" value="${k.due || ''}"></div><div class="grow"><label>Feita?</label><select name="done"><option value="0">Não</option><option value="1" ${k.done ? 'selected' : ''}>Sim</option></select></div></div>
+    <label>Tempo previsto (minutos)</label><input name="est" type="number" min="1" max="1440" step="5" inputmode="numeric" placeholder="Ex.: 30" value="${k.est || ''}">
     <label>Disciplina</label><select name="topic">${topicOptions(k.topic)}</select>
     <label>Etiqueta (assunto)</label><select name="subject">${subjOptions(k.topic, k.subject, subs.length ? 'Sem etiqueta' : 'Sem assuntos nesta disciplina')}</select>
     ${k.week ? `<label>Dia (semana ${isoWeek(k.week)})</label><select name="day"><option value="">Qualquer dia da semana</option>${WD.map((w, j) => { const d = addDays(k.week, j); return `<option value="${d}" ${k.day === d ? 'selected' : ''}>${w} · ${fmtDate(d)}</option>`; }).join('')}</select>` : ''}
@@ -685,7 +686,8 @@ function taskDialog(id) {
     const title = f.title.value.trim(), topicId = f.topic.value; if (!title || !topicId) return false;
     const subject = f.subject.value || null;
 
-    commit(s => Object.assign(s.tasks.find(x => x.id === k.id), { ...(f.day ? { day: f.day.value || null } : {}), title, due: f.due.value || null, done: f.done.value === '1', topic: topicId, subject }));
+    const est = f.est.value === '' ? null : Math.round(+f.est.value); if (est !== null && !(est >= 1 && est <= 1440)) { alert('Tempo previsto entre 1 e 1440 minutos.'); return false; }
+    commit(s => Object.assign(s.tasks.find(x => x.id === k.id), { ...(f.day ? { day: f.day.value || null } : {}), title, due: f.due.value || null, done: f.done.value === '1', topic: topicId, subject, est }));
   }, { del: () => { if (confirm('Excluir esta tarefa?')) { commit(s => { s.tasks = s.tasks.filter(x => x.id !== k.id); }); closeModal(); } } });
 }
 function topicDialog(id, parent = null) {
