@@ -228,7 +228,16 @@ function topicOptions(sel, { blank = false, exclude = null, maxDepth = 99 } = {}
 const minutes = (ids, from, to) => state.sessions.reduce((s, x) => s + ((!ids || ids.has(x.topic)) && x.date >= from && x.date <= to ? x.min : 0), 0);
 
 /* ---------- períodos ---------- */
+// Períodos de vários meses: quantos meses tem cada um
+const LONG = { quarter: 3, semester: 6, year: 12 };
+const MODES = { week: ['Semana', 'Esta semana'], month: ['Mês', 'Este mês'], quarter: ['Trimestre', 'Este trimestre'], semester: ['Semestre', 'Este semestre'], year: ['Ano', 'Este ano'] };
 function range(p = period) {
+  const n = LONG[p.mode];
+  if (n) {
+    const y = p.ref.slice(0, 4), k = Math.floor((+p.ref.slice(5, 7) - 1) / n), m = y + '-' + pad(k * n + 1), last = shiftMonth(m, n - 1), pm = shiftMonth(m, -n);
+    const from = m + '-01', to = monthEnd(last);
+    return { from, to, label: n === 12 ? y : `${k + 1}º ${MODES[p.mode][0].toLowerCase()} ${y}`, days: Math.round((parse(to) - parse(from)) / 864e5) + 1, prev: { from: pm + '-01', to: monthEnd(shiftMonth(m, -1)) } };
+  }
   if (p.mode === 'week') {
     const from = weekStart(p.ref), to = addDays(from, 6), f = parse(from), t = parse(to);
     const label = f.getMonth() === t.getMonth() ? `${f.getDate()} – ${t.getDate()} ${MES[t.getMonth()]} ${t.getFullYear()}` : `${f.getDate()} ${MES[f.getMonth()]} – ${t.getDate()} ${MES[t.getMonth()]} ${t.getFullYear()}`;
@@ -261,7 +270,7 @@ function donut(parts, center, sub) {
 }
 function lineChart(labels, a, b) {
   const W = 520, H = 220, L = 38, R = 14, T = 14, B = 30, max = Math.max(60, ...a, ...b);
-  const step = max <= 120 ? 30 : max <= 300 ? 60 : max <= 600 ? 120 : 240, top = Math.ceil(max / step) * step;
+  const step = max <= 120 ? 30 : max <= 300 ? 60 : max <= 600 ? 120 : max <= 1500 ? 240 : Math.ceil(max / 360 / 5) * 360, top = Math.ceil(max / step) * step;
   const x = i => L + (labels.length === 1 ? 0 : i * (W - L - R) / (labels.length - 1)), y = v => T + (H - T - B) * (1 - v / top);
   let g = '';
   for (let v = 0; v <= top; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#ece4d6"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#7b7f76">${v ? Math.round(v / 60 * 10) / 10 + 'h' : '0'}</text>`;
@@ -298,7 +307,11 @@ function viewGeral() {
 
   // metas: cada tema com meta semanal (horas), proporcional ao período
   const refDay = period.ref < r.from ? r.from : period.ref > r.to ? r.to : period.ref;
-  const goals = state.topics.filter(t => !t.archived && t.goal > 0).map(t => goalStatus(t, today() >= r.from && today() <= r.to ? today() : refDay));
+  const goals = state.topics.filter(t => !t.archived && t.goal > 0).map(t => {
+    const n = LONG[period.mode]; if (!n) return goalStatus(t, today() >= r.from && today() <= r.to ? today() : refDay);
+    // trimestre, semestre e ano: a meta vira a parte dela que cabe no período
+    const g = t.goal * 60 * PER_YEAR[gper(t)] * n / 12, m = minutes(descendants(t.id), r.from, r.to); return { t, per: period.mode, g, m, p: Math.min(1, m / g) };
+  });
   const gSum = goals.reduce((s, x) => s + x.g, 0), gDone = goals.reduce((s, x) => s + Math.min(x.m, x.g), 0);
   const met = goals.filter(x => x.p >= 1).length, prog = goals.filter(x => x.p > 0 && x.p < 1).length, none = goals.filter(x => x.p === 0).length;
   const pct = goals.length ? Math.round(goals.reduce((a, x) => a + x.p, 0) / goals.length * 100) : 0;
@@ -309,19 +322,24 @@ function viewGeral() {
   // ritmo
   let labels, a, b;
   if (period.mode === 'week') { labels = WD; a = WD.map((_, i) => minutes(null, addDays(r.from, i), addDays(r.from, i))); b = WD.map((_, i) => minutes(null, addDays(r.prev.from, i), addDays(r.prev.from, i))); }
+  else if (LONG[period.mode] > 3) {
+    const months = from => Array.from({ length: LONG[period.mode] }, (_, i) => { const m = shiftMonth(from.slice(0, 7), i); return minutes(null, m + '-01', monthEnd(m)); });
+    a = months(r.from); b = months(r.prev.from); labels = a.map((_, i) => cap(MES[+r.from.slice(5, 7) - 1 + i]));
+  }
   else {
     const buckets = (from, to) => { const out = []; for (let d = from; d <= to; d = addDays(d, 7)) { const e = addDays(d, 6) < to ? addDays(d, 6) : to; out.push(minutes(null, d, e)); } return out; };
     a = buckets(r.from, r.to); b = buckets(r.prev.from, r.prev.to); const n = Math.max(a.length, b.length);
-    while (a.length < n) a.push(0); while (b.length < n) b.push(0); labels = a.map((_, i) => 'Sem ' + (i + 1));
+    while (a.length < n) a.push(0); while (b.length < n) b.push(0); labels = a.map((_, i) => (period.mode === 'month' ? 'Sem ' : 'S') + (i + 1));
   }
   // ranking
   const per = {}; for (const s of state.sessions) if (inR(s, r)) per[s.topic] = (per[s.topic] || 0) + s.min;
   const top = Object.entries(per).sort((x, y) => y[1] - x[1]).slice(0, 5), topMax = top[0]?.[1] || 1;
 
+  const goalRow = x => `<div class="rank" style="grid-template-columns:1fr auto;margin:6px 0"><span>${esc(tName(x.t.id))}</span><b class="muted" style="font-weight:600">${fmtMin(x.m)} / ${fmtMin(x.g)}</b><div class="bar" style="grid-column:1/3"><i style="width:${x.p * 100}%;background:${x.p >= 1 ? '#1f4a4f' : x.t.color}"></i></div></div>`;
   const stat = (ic, band, lbl, big, d) => `<div class="stat" style="--band:${band}"><div class="ic" style="background:${band}55">${icon(ic)}</div><div class="lbl">${lbl}</div><div class="big">${big}</div>${d}</div>`;
   return `
   <div class="row between" style="margin-top:6px">
-    <div class="seg"><button data-act="mode" data-v="week" class="${period.mode === 'week' ? 'on' : ''}">Semana</button><button data-act="mode" data-v="month" class="${period.mode === 'month' ? 'on' : ''}">Mês</button></div>
+    <div class="seg modes">${Object.entries(MODES).map(([k, v]) => `<button data-act="mode" data-v="${k}" class="${period.mode === k ? 'on' : ''}">${v[0]}</button>`).join('')}</div>
     <div class="row" style="gap:4px"><button class="chipbtn" data-act="per" data-v="-1">‹</button><span class="chipbtn">${icon('cal', 'width="15" height="15" style="vertical-align:-2px;margin-right:4px"')}${esc(r.label)}</span><button class="chipbtn" data-act="per" data-v="1">›</button></div>
   </div>
   <div class="stats">
@@ -330,13 +348,13 @@ function viewGeral() {
     ${stat('layers', '#93b38c', 'Temas estudados', `${studied.size}<span class="muted" style="font:15px system-ui"> de ${activeN}</span>`, delta(studied.size, studiedP.size))}
     ${stat('flame', '#7fa9b8', 'Sequência', st + (st === 1 ? ' dia' : ' dias'), `<span class="delta">Recorde: ${bestStreak()} dias</span>`)}
   </div>
-  ${period.mode === 'week' ? weekCard(r.from) : monthTasksCard(r)}
+  ${period.mode === 'week' ? weekCard(r.from) : period.mode === 'month' ? monthTasksCard(r) : longTasksCard(r)}
   <div class="grid2">
     <div class="card"><div class="head"><h3>${icon('target')}Metas</h3><button class="link" data-act="goals">Ajustar →</button></div>
       ${goals.length ? `<div class="donutwrap">${donut([{ v: met, color: '#1f4a4f' }, { v: prog, color: '#d9c7a0' }, { v: none, color: '#e8a07a' }], pct + '%', 'média das metas')}
       <div class="legend"><div><i style="background:#1f4a4f"></i>Cumpridas<b>${met}</b></div><div><i style="background:#d9c7a0"></i>Em andamento<b>${prog}</b></div><div><i style="background:#e8a07a"></i>Não iniciadas<b>${none}</b></div>
       </div></div>
-      ${['week', 'month', 'year'].filter(per => goals.some(x => x.per === per)).map(per => `<p class="ghead">${cap(GPER[per][0]).replace(/l$/, 'is')} · ${GPER[per][2]}</p>${goals.filter(x => x.per === per).map(x => `<div class="rank" style="grid-template-columns:1fr auto;margin:6px 0"><span>${esc(tName(x.t.id))}</span><b class="muted" style="font-weight:600">${fmtMin(x.m)} / ${fmtMin(x.g)}</b><div class="bar" style="grid-column:1/3"><i style="width:${x.p * 100}%;background:${x.p >= 1 ? '#1f4a4f' : x.t.color}"></i></div></div>`).join('')}`).join('')}`
+      ${LONG[period.mode] ? `<p class="ghead">Proporcional ao ${MODES[period.mode][0].toLowerCase()}</p>${goals.map(goalRow).join('')}` : ['week', 'month', 'year'].filter(per => goals.some(x => x.per === per)).map(per => `<p class="ghead">${cap(GPER[per][0]).replace(/l$/, 'is')} · ${GPER[per][2]}</p>${goals.filter(x => x.per === per).map(goalRow).join('')}`).join('')}`
       : `<p class="empty">Nenhuma meta ainda. Defina quantas horas quer estudar por semana, mês ou ano em cada área ou disciplina.</p><p style="text-align:center"><button class="primary" data-act="goals">Definir metas</button></p>`}
     </div>
     <div class="card"><div class="head"><h3>${icon('cal')}Próximos prazos</h3><button class="link" data-tab="agenda">Ver todos →</button></div>
@@ -344,7 +362,7 @@ function viewGeral() {
     </div>
   </div>
   <div class="grid2">
-    <div class="card chart"><div class="head"><h3>${icon('trend')}Ritmo de estudo</h3><div class="row muted" style="gap:12px"><span><b style="color:#1f4a4f">●</b> ${period.mode === 'week' ? 'Esta semana' : 'Este mês'}</span><span><b style="color:#e08a62">●</b> Anterior</span></div></div>${lineChart(labels, a, b)}</div>
+    <div class="card chart"><div class="head"><h3>${icon('trend')}Ritmo de estudo</h3><div class="row muted" style="gap:12px"><span><b style="color:#1f4a4f">●</b> ${today() >= r.from && today() <= r.to ? MODES[period.mode][1] : esc(r.label)}</span><span><b style="color:#e08a62">●</b> Anterior</span></div></div>${lineChart(labels, a, b)}</div>
     <div class="card"><div class="head"><h3>${icon('star')}Temas mais estudados</h3><button class="link" data-tab="relatorios">Ver todos →</button></div>
       ${top.length ? top.map(([id, m], i) => `<div class="rank"><b>${i + 1}</b><span>${esc(tName(id))}</span><b>${fmtMin(m)}</b><div class="bar"><i style="width:${m / topMax * 100}%;background:${tColor(id)}"></i></div></div>`).join('') : `<p class="empty">Ainda sem estudos neste período.</p><p style="text-align:center"><button class="primary" data-tab="pomodoro">Começar um pomodoro</button></p>`}
     </div>
@@ -623,6 +641,15 @@ function weekCard(ws) {
   </div>`;
 }
 // Visão do mês: uma seção para cada semana que toca o mês
+// Trimestre, semestre e ano: um resumo por mês (a semana conta no mês da sua quinta-feira); tocar abre o mês
+function longTasksCard(r) {
+  const months = Array.from({ length: LONG[period.mode] }, (_, i) => shiftMonth(r.from.slice(0, 7), i)), by = Object.fromEntries(months.map(m => [m, []]));
+  for (const k of state.tasks) if (k.week && topic(k.topic)) by[addDays(k.week, 3).slice(0, 7)]?.push(k);
+  const all = Object.values(by).flat(), done = all.filter(k => k.done).length;
+  return `<div class="card"><div class="head"><h3>${icon('check')}Tarefas por mês</h3>${all.length ? `<span class="muted">${done} de ${all.length} feitas</span>` : ''}</div>
+    <div class="mgrid">${months.map(m => { const l = by[m], d = l.filter(k => k.done).length; return `<button class="mbox ${m === today().slice(0, 7) ? 'cur' : ''}" data-act="goMonth" data-v="${m}"><b>${cap(MES[+m.slice(5) - 1])}</b><span class="muted">${l.length ? `${d} de ${l.length} feitas` : 'sem tarefas'}</span><span class="muted">${fmtMin(minutes(null, m + '-01', monthEnd(m)))} de estudo</span><span class="bar"><i style="width:${l.length ? d / l.length * 100 : 0}%;background:var(--teal)"></i></span></button>`; }).join('')}</div>
+  </div>`;
+}
 function monthTasksCard(r) {
   const cur = weekStart(today()), weeks = []; for (let ws = weekStart(r.from); ws <= r.to; ws = addDays(ws, 7)) weeks.push(ws);
   const all = state.tasks.filter(k => weeks.includes(k.week) && topic(k.topic)), done = all.filter(k => k.done).length;
@@ -896,8 +923,9 @@ $('content').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT') return;
   const id = b.dataset.id, v = b.dataset.v;
   switch (b.dataset.act) {
-    case 'mode': period = { mode: v, ref: period.ref }; render(); break;
-    case 'per': period.ref = period.mode === 'week' ? addDays(period.ref, 7 * v) : shiftMonth(period.ref.slice(0, 7), +v) + '-01'; render(); break;
+    case 'mode': { const o = range(), now = today() >= o.from && today() <= o.to; period = { mode: v, ref: now ? today() : period.ref }; render(); break; }
+    case 'goMonth': period = { mode: 'month', ref: v === today().slice(0, 7) ? today() : v + '-01' }; render(); break;
+    case 'per': period.ref = period.mode === 'week' ? addDays(period.ref, 7 * v) : shiftMonth(range().from.slice(0, 7), v * (LONG[period.mode] || 1)) + '-01'; render(); break;
     case 'rep': repMonth = shiftMonth(repMonth, +v); render(); break;
     case 'toggle': T.running ? pauseTimer() : startTimer(); break;
     case 'phase': if (T.running && !confirm('Trocar de etapa? O tempo atual será perdido.')) return; setPhase(v); break;
