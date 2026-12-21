@@ -507,7 +507,7 @@ function viewTemas() {
   const wk = range({ mode: 'week', ref: today() });
   const row = (t, d) => {
     const ch = kids(t.id), isOpen = open.has(t.id), m = minutes(descendants(t.id), wk.from, wk.to), meta = topicMeta(t);
-    const gs = t.goal ? goalStatus(t) : null, shownGoal = 0;
+    const gs = effGoal(t).goal ? goalStatus(t) : null;
     const bits = [fmtMin(m) + ' esta semana'];
     if (gs) bits.push(`meta ${fmtMin(gs.m)} de ${goalLabel(t)}`);
     if (meta.subs) bits.push(`${meta.done}/${meta.subs} assuntos`);
@@ -537,8 +537,17 @@ function perRange(per, ref = today()) {
   if (per === 'month') { const m = ref.slice(0, 7); return { from: m + '-01', to: monthEnd(m) }; }
   const y = ref.slice(0, 4); return { from: y + '-01-01', to: y + '-12-31' };
 }
-const goalLabel = t => fmtMin(t.goal * 60) + '/' + GPER[gper(t)][1];
-function goalStatus(t, ref) { const r = perRange(gper(t), ref), g = t.goal * 60, m = minutes(descendants(t.id), r.from, r.to); return { t, per: gper(t), g, m, p: g ? Math.min(1, m / g) : 0 }; }
+// Sem meta própria, a meta é a soma das metas dos itens de dentro. Se os períodos forem diferentes, tudo vira horas por ano.
+const PER_YEAR = { week: 52, month: 12, year: 1 };
+function sumGoals(list) {
+  const on = list.filter(x => x.goal > 0); if (!on.length) return { goal: 0, per: null, auto: true };
+  const per = on.every(x => x.per === on[0].per) ? on[0].per : 'year';
+  return { goal: on.reduce((a, x) => a + (x.per === per ? x.goal : x.goal * PER_YEAR[x.per]), 0), per, auto: true };
+}
+const effGoal = t => t.goal > 0 ? { goal: t.goal, per: gper(t), auto: false } : sumGoals(kids(t.id).map(effGoal));
+const fmtH = h => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, useGrouping: false }).format(h);
+const goalLabel = t => { const e = effGoal(t); return fmtMin(e.goal * 60) + '/' + GPER[e.per || 'week'][1]; };
+function goalStatus(t, ref) { const e = effGoal(t), per = e.per || gper(t), r = perRange(per, ref), g = e.goal * 60, m = minutes(descendants(t.id), r.from, r.to); return { t, per, g, m, p: g ? Math.min(1, m / g) : 0 }; }
 // Progresso de um tema: assuntos e subassuntos concluídos em tudo que está dentro dele
 function progressOf(id) { const ids = descendants(id), subs = state.subjects.filter(a => ids.has(a.topic)); const done = subs.filter(a => a.status === 'done').length; return { total: subs.length, done, pct: subs.length ? Math.round(done / subs.length * 100) : 0 }; }
 function viewTema() {
@@ -558,7 +567,7 @@ function viewTema() {
     <button class="iconbtn" style="background:#ffffff26;color:#fff;border:0" data-act="editTopic" data-id="${t.id}" aria-label="Editar">${icon('edit')}</button></div>
     <div class="kpis" style="margin-top:14px"><div><b>${fmtMin(wkMin)}</b><span>esta semana</span></div><div><b>${fmtMin(total)}</b><span>no total</span></div><div><b>${(() => { const g = progressOf(t.id); return g.total ? g.pct + '%' : '—'; })()}</b><span>${(() => { const g = progressOf(t.id); return g.total ? `${g.done} de ${g.total} assuntos` : 'dos assuntos'; })()}</span></div></div>
     ${progressOf(t.id).total ? `<div class="bar" style="margin-top:12px;background:#ffffff33"><i style="width:${progressOf(t.id).pct}%;background:#fff"></i></div>` : ''}
-    ${t.goal ? (() => { const gs = goalStatus(t); return `<button class="goalline" data-act="goal" data-id="${t.id}">${icon('target')}<span class="grow"><b>Meta ${GPER[gs.per][0]}</b> · ${fmtMin(gs.m)} de ${fmtMin(gs.g)}<span class="gbar"><i style="width:${gs.p * 100}%"></i></span></span><span class="gpct">${Math.round(gs.p * 100)}%</span></button>`; })()
+    ${effGoal(t).goal ? (() => { const gs = goalStatus(t); return `<button class="goalline" data-act="goal" data-id="${t.id}">${icon('target')}<span class="grow"><b>Meta ${GPER[gs.per][0]}</b> · ${fmtMin(gs.m)} de ${fmtMin(gs.g)}<span class="gbar"><i style="width:${gs.p * 100}%"></i></span></span><span class="gpct">${Math.round(gs.p * 100)}%</span></button>`; })()
       : `<button class="goalline nogoal" data-act="goal" data-id="${t.id}">${icon('target')}<span class="grow">Definir meta de estudo</span><span class="gpct">+</span></button>`}
     <div class="row" style="margin-top:14px"><button class="go grow" data-act="study" data-id="${t.id}">${icon('play', 'width="14" height="14" style="vertical-align:-2px;margin-right:6px"')}Estudar agora</button>${canChild ? `<button class="ghostw" data-act="newChild" data-id="${t.id}">+ ${TKINDS[nextKind]}</button>` : ''}</div>
   </div>
@@ -704,7 +713,7 @@ function topicDialog(id, parent = null) {
     <label>Nome</label><input name="name" required maxlength="60" value="${esc(t?.name || '')}" placeholder="${parent ? 'Ex.: Gestão de Projetos' : 'Ex.: Direito'}">
     <label>Tipo</label><select name="kind">${Object.entries(TKINDS).map(([k, l]) => `<option value="${k}" ${kindDefault === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label>Fica dentro de</label><select name="parent"><option value="">— (área principal)</option>${topicOptions(t ? t.parent : parent, { exclude: ex, maxDepth: MAXDEPTH - 2 - h })}</select>
-    <label>Meta (horas)</label><div class="row" style="flex-wrap:nowrap"><input name="goal" type="text" inputmode="decimal" maxlength="5" value="${t ? t.goal : 0}" style="width:90px;flex:none"><select name="goalPer">${Object.entries(GPER).map(([k, v]) => `<option value="${k}" ${(t ? gper(t) : 'week') === k ? 'selected' : ''}>por ${v[1]}</option>`).join('')}</select></div>
+    <label>Meta (horas)</label><div class="row" style="flex-wrap:nowrap"><input name="goal" type="text" inputmode="decimal" maxlength="5" value="${t?.goal || ''}" placeholder="${t && effGoal(t).goal ? fmtH(effGoal(t).goal) : 0}" style="width:90px;flex:none"><select name="goalPer">${Object.entries(GPER).map(([k, v]) => `<option value="${k}" ${(t ? gper(t) : 'week') === k ? 'selected' : ''}>por ${v[1]}</option>`).join('')}</select></div>
     <label>Cor</label><div class="swatches">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>
     ${t ? `<div class="actions"><button type="button" data-m="up" class="small">↑ Subir</button><button type="button" data-m="down" class="small">↓ Descer</button><button type="button" data-m="del" class="danger small">${used ? 'Arquivar' : 'Excluir'}</button></div>` : ''}
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
@@ -811,11 +820,12 @@ function sessionDialog(id, topicId) {
 const roundGoal = v => Math.max(0, Math.min(3000, Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 2) / 2));
 function goalDialog(id) {
   const t = topic(id); if (!t) return;
+  const sum = sumGoals(kids(id).map(effGoal));
   openModal(`<h2>Meta</h2><p class="muted" style="margin-top:4px">${esc(tName(id))}</p>
     <label>Período</label><div class="seg" style="width:100%">${Object.entries(GPER).map(([k, v]) => `<button type="button" class="grow ${gper(t) === k ? 'on' : ''}" data-per="${k}">${cap(v[0])}</button>`).join('')}</div><input type="hidden" name="goalPer" value="${gper(t)}">
     <label>Horas por <span id="perword">${GPER[gper(t)][1]}</span></label><input name="goal" type="text" inputmode="decimal" maxlength="5" value="${t.goal || ''}" placeholder="Ex.: 3">
     <div class="row" style="margin-top:10px;gap:6px" id="hchips"></div>
-    <p class="muted" style="margin-top:10px">O tempo estudado nos itens de dentro também conta para esta meta. Deixe 0 para tirar a meta.</p>
+    <p class="muted" style="margin-top:10px">O tempo estudado nos itens de dentro também conta para esta meta. ${sum.goal ? `Deixe vazio para usar a soma dos itens de dentro: <b>${fmtH(sum.goal)} h por ${GPER[sum.per][1]}</b>.` : 'Deixe 0 para tirar a meta.'}</p>
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => { const g = roundGoal(f.goal.value), per = f.goalPer.value; commit(s => Object.assign(s.topics.find(x => x.id === id), { goal: g, goalPer: per })); });
   const M = $('modal'), CH = { week: [1, 2, 3, 5, 8], month: [5, 10, 20, 30, 40], year: [50, 100, 200, 300, 500] };
@@ -825,10 +835,22 @@ function goalDialog(id) {
 }
 function goalsDialog() {
   const rows = []; const walk = (pid, d) => kids(pid).forEach(t => { rows.push([t, d]); if (d < 3) walk(t.id, d + 1); }); walk(null, 0);
-  openModal(`<h2>Metas</h2><p class="muted" style="margin-top:4px">Horas por semana, mês ou ano. Pode pôr meta na área inteira ou em cada curso, módulo ou disciplina.</p>
+  openModal(`<h2>Metas</h2><p class="muted" style="margin-top:4px">Horas por semana, mês ou ano. Coloque a meta em cada curso ou disciplina e a área soma sozinha (Σ). Se digitar um valor na área, vale o que você digitou.</p>
     <div class="goallist">${rows.map(([t, d]) => `<div class="goalrow" style="padding-left:${d * 16}px"><span class="hash" style="color:${t.color}">#</span><span class="grow ${d ? '' : 'strong'}">${esc(t.name)}</span><input type="text" inputmode="decimal" maxlength="5" name="g_${t.id}" value="${t.goal || ''}" placeholder="—"><select name="p_${t.id}" class="persel">${Object.entries(GPER).map(([k, v]) => `<option value="${k}" ${gper(t) === k ? 'selected' : ''}>h/${v[1]}</option>`).join('')}</select></div>`).join('')}</div>
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar metas</button></div>`,
   f => { const vals = rows.map(([t]) => [t.id, roundGoal(f['g_' + t.id].value), f['p_' + t.id].value]); commit(s => { for (const [id, g, per] of vals) Object.assign(s.topics.find(x => x.id === id), { goal: g, goalPer: per }); }); });
+  // soma ao vivo: campo vazio com metas dentro mostra o total e segue o período dos itens
+  const M = $('modal'), inp = t => M.querySelector(`[name="g_${t.id}"]`), sel = t => M.querySelector(`[name="p_${t.id}"]`);
+  const live = t => {
+    const i = inp(t); if (!i) return effGoal(t);
+    const sum = sumGoals(kids(t.id).map(live)), g = roundGoal(i.value), auto = !g && sum.goal > 0;
+    i.placeholder = auto ? 'Σ ' + fmtH(sum.goal) : '—'; i.classList.toggle('autosum', auto);
+    i.title = auto ? 'Soma dos itens de dentro' : '';
+    sel(t).disabled = auto; if (auto) sel(t).value = sum.per;
+    return g ? { goal: g, per: sel(t).value } : sum;
+  };
+  const refresh = () => kids(null).forEach(live);
+  M.querySelector('.goallist').addEventListener('input', refresh); refresh();
 }
 function settingsDialog() {
   const s = state.settings, n = (k, l, max) => `<div class="grow"><label>${l}</label><input name="${k}" type="number" min="1" max="${max}" required inputmode="numeric" value="${s[k]}"></div>`;

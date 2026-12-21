@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="24"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="25"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 :root{--bg:#f3eee5;--card:#fffcf6;--line:#e6dccb;--ink:#22383a;--muted:#7b7f76;--teal:#1f4a4f;--teal2:#2b6166;--gold:#f3d58f;--lilac:#a59cc9;--coral:#e8a07a;--sage:#93b38c;--sky:#7fa9b8}
@@ -143,6 +143,9 @@ nav#nav .on{background:var(--teal);color:#fff;border-color:var(--teal)}
 .goalrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
 .goalrow input{width:62px;padding:7px;text-align:right}
 .goalrow .persel{width:auto;padding:7px 4px;font-size:13px}
+.goalrow input.autosum{background:#eef3ee}
+.goalrow input.autosum::placeholder{color:var(--ink,#1f4a4f);opacity:1;font-weight:600}
+.goalrow .persel:disabled{opacity:.75}
 .goalrow .hash{font:700 16px Georgia,serif;width:14px}
 .pin{flex:none;background:none;border:1px dashed #cdbfa8;border-radius:20px;padding:4px 9px;font-size:12px;color:var(--teal);white-space:nowrap}
 .pin.on{background:#fbefcf;border:1px solid #e9cf8c;color:#6b5210}
@@ -225,6 +228,6 @@ dialog .actions .grow{flex:1}
 <button id="mini" class="mini" hidden></button>
 <dialog id="modal"></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'))</script>
 </body></html>
