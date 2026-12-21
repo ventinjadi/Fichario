@@ -836,7 +836,8 @@ function goalDialog(id) {
 function goalsDialog() {
   const rows = []; const walk = (pid, d) => kids(pid).forEach(t => { rows.push([t, d]); if (d < 3) walk(t.id, d + 1); }); walk(null, 0);
   openModal(`<h2>Metas</h2><p class="muted" style="margin-top:4px">Horas por semana, mês ou ano. Coloque a meta em cada curso ou disciplina e a área soma sozinha (Σ). Se digitar um valor na área, vale o que você digitou.</p>
-    <div class="goallist">${rows.map(([t, d]) => `<div class="goalrow" style="padding-left:${d * 16}px"><span class="hash" style="color:${t.color}">#</span><span class="grow ${d ? '' : 'strong'}">${esc(t.name)}</span><input type="text" inputmode="decimal" maxlength="5" name="g_${t.id}" value="${t.goal || ''}" placeholder="—"><select name="p_${t.id}" class="persel">${Object.entries(GPER).map(([k, v]) => `<option value="${k}" ${gper(t) === k ? 'selected' : ''}>h/${v[1]}</option>`).join('')}</select></div>`).join('')}</div>
+    <div class="row" style="justify-content:flex-end;margin-top:6px"><button type="button" class="link" id="gfoldall"></button></div>
+    <div class="goallist">${rows.map(([t, d]) => `<div class="goalrow" data-row="${t.id}" style="padding-left:${d * 14}px">${d < 3 && kids(t.id).length ? `<button type="button" class="caret" data-gfold="${t.id}"></button>` : '<span class="caret none"></span>'}<span class="hash" style="color:${t.color}">#</span><span class="grow ${d ? '' : 'strong'}">${esc(t.name)}</span><input type="text" inputmode="decimal" maxlength="5" name="g_${t.id}" value="${t.goal || ''}" placeholder="—"><select name="p_${t.id}" class="persel">${Object.entries(GPER).map(([k, v]) => `<option value="${k}" ${gper(t) === k ? 'selected' : ''}>h/${v[1]}</option>`).join('')}</select></div>`).join('')}</div>
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar metas</button></div>`,
   f => { const vals = rows.map(([t]) => [t.id, roundGoal(f['g_' + t.id].value), f['p_' + t.id].value]); commit(s => { for (const [id, g, per] of vals) Object.assign(s.topics.find(x => x.id === id), { goal: g, goalPer: per }); }); });
   // soma ao vivo: campo vazio com metas dentro mostra o total e segue o período dos itens
@@ -851,6 +852,18 @@ function goalsDialog() {
   };
   const refresh = () => kids(null).forEach(live);
   M.querySelector('.goallist').addEventListener('input', refresh); refresh();
+  // pastinhas: começam encolhidas e o app lembra quais ficaram abertas
+  const KEY = 'fichario-open-goals'; let op; try { op = new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch { op = new Set(); }
+  const folds = [...M.querySelectorAll('[data-gfold]')], all = M.querySelector('#gfoldall');
+  const paint = () => {
+    for (const [t] of rows) { let p = t.parent, vis = true; while (p) { if (!op.has(p)) vis = false; p = topic(p)?.parent; } M.querySelector(`[data-row="${t.id}"]`).hidden = !vis; }
+    folds.forEach(b => { const o = op.has(b.dataset.gfold); b.textContent = o ? '▾' : '▸'; b.setAttribute('aria-expanded', o); b.setAttribute('aria-label', (o ? 'Encolher ' : 'Abrir ') + topic(b.dataset.gfold).name); });
+    all.hidden = !folds.length; all.textContent = folds.some(b => op.has(b.dataset.gfold)) ? 'Encolher tudo' : 'Abrir tudo';
+    try { localStorage.setItem(KEY, JSON.stringify([...op])); } catch {}
+  };
+  folds.forEach(b => b.onclick = () => { const i = b.dataset.gfold; op.has(i) ? op.delete(i) : op.add(i); paint(); });
+  all.onclick = () => { const any = folds.some(b => op.has(b.dataset.gfold)); op = new Set(any ? [] : folds.map(b => b.dataset.gfold)); paint(); };
+  paint();
 }
 function settingsDialog() {
   const s = state.settings, n = (k, l, max) => `<div class="grow"><label>${l}</label><input name="${k}" type="number" min="1" max="${max}" required inputmode="numeric" value="${s[k]}"></div>`;
