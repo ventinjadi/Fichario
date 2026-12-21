@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="28"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1f4a4f"><title>Fichário · Estudos</title><meta name="fichario-version" content="29"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 :root{--bg:#f3eee5;--card:#fffcf6;--line:#e6dccb;--ink:#22383a;--muted:#7b7f76;--teal:#1f4a4f;--teal2:#2b6166;--gold:#f3d58f;--lilac:#a59cc9;--coral:#e8a07a;--sage:#93b38c;--sky:#7fa9b8}
@@ -199,6 +199,8 @@ nav#nav .on{background:var(--teal);color:#fff;border-color:var(--teal)}
 .slab:hover{transform:translateX(4px)}
 .slab .grew{position:absolute;top:calc(50% + 4px);right:-6px;transform:translateY(-50%);background:var(--gold);color:#5b4210;font-size:10.5px;font-weight:700;border-radius:20px;padding:1px 6px;z-index:2}
 @media (max-width:719px){.pile{width:47%;min-width:0}.desk{gap:8px}}
+.savebar{position:sticky;top:78px;z-index:3;background:var(--bg);padding:6px 0;display:flex;align-items:center;justify-content:flex-end;gap:10px;margin:6px 0 10px;pointer-events:none}.savebar .status{margin:0;flex:1;min-width:0}.savebar .status button,#savebtn{pointer-events:auto}#savebtn{flex:none;box-shadow:0 3px 10px #0002}#savebtn.dirty{background:var(--teal);color:#fff;border-color:var(--teal)}
+@media (min-width:920px){.savebar{top:0}}
 #toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translate(-50%,30px);opacity:0;background:var(--teal);color:#fff;padding:12px 18px;border-radius:14px;box-shadow:0 10px 30px #0003;transition:.3s;z-index:50;pointer-events:none;max-width:90vw;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 /* relatórios */
@@ -232,10 +234,10 @@ dialog .actions .grow{flex:1}
 <div id="app" class="shell" hidden>
 <aside class="side"><div class="cap" id="sidecap"></div><div id="sidenav"></div><div class="quote">Um bloco de cada vez,<br>todo dia um pouco.<small id="sidetimer"></small></div><p class="who" id="who2"></p><button class="logout" id="logout2">Sair / trocar conta</button></aside>
 <main><header class="top"><img src="icon.svg" alt=""><div class="grow"><h1>Fichário</h1><p>Estudar · Praticar · Crescer</p></div><button id="logout" class="chipbtn mlogout" title="Sair ou trocar de conta">Conta</button></header>
-<nav id="nav"></nav><p class="who m" id="who"></p><div id="status" class="status"></div><div id="content"></div></main></div>
+<nav id="nav"></nav><p class="who m" id="who"></p><div class="savebar"><div id="status" class="status" role="status"></div><button id="savebtn" type="button">Salvar</button></div><div id="content"></div></main></div>
 <button id="mini" class="mini" hidden></button>
 <dialog id="modal"></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'))</script>
 </body></html>

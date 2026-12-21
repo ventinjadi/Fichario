@@ -110,11 +110,16 @@ let state = initial(), user = null, revision = null, tab = 'geral';
 let period = { mode: 'week', ref: today() }, repMonth = today().slice(0, 7);
 let saving = false, pending = false, blocked = false, saveTimer = null, retry = null, changeId = 0, savedId = 0;
 const open = new Set(JSON.parse(localStorage.getItem('fichario-open') || '[]'));
-const status = s => { $('status').innerHTML = s; };
+let base = null, announce = false; // base = última versão igual à da nuvem
+const dirty = () => savedId !== changeId;
+const status = s => {
+  $('status').innerHTML = s;
+  const b = $('savebtn'); b.classList.toggle('dirty', dirty()); b.disabled = saving && announce; b.textContent = saving && announce ? 'Salvando…' : 'Salvar';
+};
 
 /* ---------- nuvem ---------- */
 async function load(u) {
-  user = u; revision = null; state = initial(); blocked = false;
+  user = u; revision = null; base = null; state = initial(); blocked = false;
   const mail = u.email ? 'Conectada como ' + u.email + (AUTH_KEY !== OWN_KEY ? ' (mesmo login dos seus outros apps)' : '') : '';
   $('who').textContent = mail; $('who2').textContent = u.email ? 'Conectada como ' + u.email : '';
   $('login').hidden = true; $('app').hidden = true;
@@ -123,7 +128,7 @@ async function load(u) {
   if (data) {
     normalize(data.data);
     if (!valid(data.data)) { $('login').hidden = false; $('loginmsg').textContent = 'Dados incompatíveis. Nenhum dado foi substituído.'; return; }
-    state = data.data; revision = data.updated_at;
+    state = data.data; base = structuredClone(state); revision = data.updated_at;
     $('app').hidden = false; status('✓ Dados carregados da nuvem'); render();
   } else {
     $('app').hidden = false; render();
@@ -132,34 +137,103 @@ async function load(u) {
   tick();
 }
 function commit(fn) {
-  if (blocked) { alert('Os dados mudaram em outro aparelho. Recarregue antes de editar.'); return false; }
+  if (blocked) { alert('Não consegui juntar as mudanças feitas em outro lugar. Recarregue antes de editar.'); return false; }
   fn(state); changeId++; render();
   status('Salvando…');
   clearTimeout(saveTimer); saveTimer = setTimeout(flush, 450);
   return true;
 }
+// Junta o que mudou aqui (desde "base") com a versão que está na nuvem. Item por item, campo por campo.
+const LISTS = ['topics', 'subjects', 'tasks', 'sessions', 'events'];
+function mergeStates(base, mine, cloud) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const patch = (b, m, c) => { const o = { ...c }; for (const k of new Set([...Object.keys(b), ...Object.keys(m)])) if (!same(b[k], m[k])) { if (k in m) o[k] = m[k]; else delete o[k]; } return o; };
+  const out = structuredClone(cloud);
+  for (const l of LISTS) {
+    const B = new Map(base[l].map(x => [x.id, x])), M = new Map(mine[l].map(x => [x.id, x])), C = new Set(cloud[l].map(x => x.id));
+    out[l] = cloud[l].filter(x => M.has(x.id) || !B.has(x.id)).map(x => { const b = B.get(x.id), m = M.get(x.id); return b && m && !same(b, m) ? patch(b, m, x) : x; });
+    // novos daqui, ou apagados na nuvem mas editados aqui
+    for (const m of mine[l]) if (!C.has(m.id) && (!B.has(m.id) || !same(B.get(m.id), m))) out[l].push(m);
+  }
+  out.settings = patch(base.settings, mine.settings, cloud.settings);
+  // nada fica solto: se o tema de cima foi apagado de um lado e usado do outro, ele volta
+  const rescue = (l, id) => { while (id && !out[l].some(x => x.id === id)) { const x = mine[l].find(y => y.id === id) || cloud[l].find(y => y.id === id); if (!x) return; out[l].push(x); id = x.parent; } };
+  out.subjects.slice().forEach(a => rescue('subjects', a.parent));
+  [...out.subjects, ...out.tasks].forEach(a => rescue('topics', a.topic));
+  out.topics.slice().forEach(t => rescue('topics', t.parent));
+  return structuredClone(out);
+}
+// Redesenha sem perder o que estiver sendo digitado
+function renderKeep() {
+  const a = document.activeElement, f = a && $('content').contains(a) && a.name && a.closest('form[data-form]');
+  const keep = f && { sel: `form[data-form="${f.dataset.form}"][data-id="${f.dataset.id}"] [name="${a.name}"]`, v: a.value };
+  render();
+  const el = keep && $('content').querySelector(keep.sel); if (el) { el.value = keep.v; el.focus({ preventScroll: true }); }
+}
+// Busca a versão da nuvem e junta com a daqui. Devolve false se não der para juntar.
+async function pullMerge() {
+  const { data, error } = await sb.from(TABLE).select('data,updated_at').eq('user_id', user.id).maybeSingle();
+  if (error) throw error;
+  if (!data || !base || !valid(normalize(data.data))) return false;
+  const merged = mergeStates(base, state, data.data);
+  if (!valid(merged)) return false;
+  state = merged; base = data.data; revision = data.updated_at; renderKeep();
+  return true;
+}
+function cantMerge() {
+  blocked = true; announce = false;
+  status('⚠ Não salvou: não consegui juntar com as mudanças feitas em outro lugar. <button onclick="location.reload()">Recarregar</button>');
+  toast('⚠ Não salvou. Veja o aviso no topo.');
+}
 async function flush() {
   if (!user || blocked) return;
   if (saving) { pending = true; return; }
-  saving = true; clearTimeout(retry);
-  const sentId = changeId, snapshot = structuredClone(state), updated_at = new Date().toISOString();
+  saving = true; clearTimeout(retry); clearTimeout(saveTimer);
+  if (announce) status('Salvando…');
   try {
-    const q = revision
-      ? sb.from(TABLE).update({ data: snapshot, updated_at }).eq('user_id', user.id).eq('updated_at', revision)
-      : sb.from(TABLE).insert({ user_id: user.id, data: snapshot, updated_at });
-    const { data, error } = await q.select('updated_at').maybeSingle();
-    if (error) throw error;
-    if (!data) { blocked = true; status('⚠ Os dados mudaram em outro aparelho. Recarregue antes de editar. <button onclick="location.reload()">Recarregar</button>'); return; }
-    revision = data.updated_at; savedId = sentId;
-    if (!pending && savedId === changeId) status('✓ Salvo na nuvem · ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+    for (let tries = 0; ; tries++) {
+      const sentId = changeId, snapshot = structuredClone(state), updated_at = new Date().toISOString();
+      const q = revision
+        ? sb.from(TABLE).update({ data: snapshot, updated_at }).eq('user_id', user.id).eq('updated_at', revision)
+        : sb.from(TABLE).insert({ user_id: user.id, data: snapshot, updated_at });
+      const { data, error } = await q.select('updated_at').maybeSingle();
+      if (error) throw error;
+      if (data) { revision = data.updated_at; base = snapshot; savedId = sentId; break; }
+      // os dados mudaram em outro lugar: junta e tenta de novo
+      if (tries >= 5) throw new Error('conflito');
+      if (!await pullMerge()) { cantMerge(); return; }
+    }
+    saving = false;
+    if (!dirty()) savedOk();
   } catch (e) {
-    status('⚠ Sem conexão: alteração ainda não salva. Tentando de novo…');
+    saving = false;
+    if (announce) { announce = false; toast('⚠ Ainda não salvou. Vou continuar tentando.'); }
+    status('⚠ Alteração ainda não salva. Tentando de novo…');
     retry = setTimeout(flush, 5000);
   } finally {
     saving = false;
     if (pending) { pending = false; flush(); }
   }
 }
+function savedOk() {
+  const say = announce; announce = false;
+  status('✓ Salvo na nuvem · ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+  if (say) toast('✓ Tudo salvo na nuvem');
+}
+// Botão Salvar: grava na hora; se não houver nada pendente, traz o que mudou na nuvem
+async function saveNow() {
+  if (!user) return;
+  if (blocked) { cantMerge(); return; }
+  announce = true;
+  if (dirty() || saving) return flush();
+  saving = true; status('Salvando…');
+  try {
+    const ok = await pullMerge(); saving = false;
+    if (!ok) cantMerge(); else if (!dirty()) savedOk();
+  } catch { saving = false; announce = false; status('⚠ Sem conexão com a nuvem.'); toast('⚠ Sem conexão com a nuvem.'); }
+  finally { saving = false; if (pending || dirty()) { pending = false; flush(); } }
+}
+$('savebtn').onclick = saveNow;
 addEventListener('beforeunload', e => { if (user && !blocked && savedId !== changeId) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- login ---------- */
