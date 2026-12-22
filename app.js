@@ -292,6 +292,10 @@ const depth = id => pathOf(id).length - 1;
 const tName = id => { const p = pathOf(id); if (!p.length) return 'Tema removido'; return p.slice(-2).map(t => t.name).join(' › '); };
 // Caminho completo, para saber de qual área/curso é (ex.: Idiomas › Inglês › Básico › Livro 1)
 const tPath = id => pathOf(id).map(t => t.name).join(' › ') || 'Tema removido';
+// Os mesmos caminhos, com cada nível clicável (abre a página daquele tema)
+const linkPath = p => p.map(t => `<span class="plink" role="link" tabindex="0" data-act="openTopic" data-id="${t.id}">${esc(t.name)}</span>`).join(' › ') || 'Tema removido';
+const tPathLinks = id => linkPath(pathOf(id));
+const tNameLinks = id => linkPath(pathOf(id).slice(-2));
 const tColor = id => topic(id)?.color || '#9a9a8f';
 const kindOf = t => t.kind || (t.parent ? 'curso' : 'area');
 const subjectsOf = id => state.subjects.filter(a => a.topic === id).sort(byOrder);
@@ -480,7 +484,7 @@ function viewGeral() {
   <div class="grid2">
     <div class="card chart"><div class="head"><h3>${icon('trend')}Ritmo de estudo</h3><div class="row muted" style="gap:12px"><span><b style="color:#1f4a4f">●</b> ${period.mode === 'day' ? (weekStart(r.from) === weekStart(today()) ? 'Esta semana' : 'Semana ' + isoWeek(weekStart(r.from))) : today() >= r.from && today() <= r.to ? MODES[period.mode][1] : esc(r.label)}</span><span><b style="color:#e08a62">●</b> Anterior</span></div></div>${lineChart(labels, a, b)}</div>
     <div class="card"><div class="head"><h3>${icon('star')}Temas mais estudados</h3><button class="link" data-tab="relatorios">Ver todos →</button></div>
-      ${top.length ? top.map(([id, m], i) => `<div class="rank"><b>${i + 1}</b><span>${esc(tName(id))}</span><b>${fmtMin(m)}</b><div class="bar"><i style="width:${m / topMax * 100}%;background:${tColor(id)}"></i></div></div>`).join('') : `<p class="empty">Ainda sem estudos neste período.</p><p style="text-align:center"><button class="primary" data-tab="pomodoro">Começar um pomodoro</button></p>`}
+      ${top.length ? top.map(([id, m], i) => `<div class="rank"><b>${i + 1}</b><span>${tNameLinks(id)}</span><b>${fmtMin(m)}</b><div class="bar"><i style="width:${m / topMax * 100}%;background:${tColor(id)}"></i></div></div>`).join('') : `<p class="empty">Ainda sem estudos neste período.</p><p style="text-align:center"><button class="primary" data-tab="pomodoro">Começar um pomodoro</button></p>`}
     </div>
   </div>
   ${shelfCard(true)}
@@ -489,13 +493,13 @@ function viewGeral() {
 function taskEvRow(k) {
   const d = parse(k.due), left = Math.round((d - parse(today())) / 864e5);
   const when = left < 0 ? `<b style="color:#a2543c">atrasada</b>` : left === 0 ? 'hoje' : left === 1 ? 'amanhã' : `em ${left} dias`;
-  return `<div class="ev"><div class="datebox" style="background:${tColor(k.topic)};opacity:.85"><b>${d.getDate()}</b><small>${MES[d.getMonth()]}</small></div><div class="grow"><div class="t">${esc(k.title)}</div><div class="muted">Tarefa · ${esc(tName(k.topic))} · ${when}</div></div><input type="checkbox" data-act="doneTask" data-id="${k.id}" style="width:22px;height:22px;flex:none" aria-label="Feita"></div>`;
+  return `<div class="ev"><div class="datebox" style="background:${tColor(k.topic)};opacity:.85"><b>${d.getDate()}</b><small>${MES[d.getMonth()]}</small></div><div class="grow"><div class="t">${esc(k.title)}</div><div class="muted">Tarefa · ${tNameLinks(k.topic)} · ${when}</div></div><input type="checkbox" data-act="doneTask" data-id="${k.id}" style="width:22px;height:22px;flex:none" aria-label="Feita"></div>`;
 }
 function evRow(e) {
   const d = parse(e.date), c = e.topic ? tColor(e.topic) : '#7a6a58';
   const left = Math.round((d - parse(today())) / 864e5);
   const when = left === 0 ? 'hoje' : left === 1 ? 'amanhã' : left > 1 ? `em ${left} dias` : longDate(e.date);
-  return `<div class="ev ${e.done ? 'done' : ''}"><div class="datebox" style="background:${c}"><b>${d.getDate()}</b><small>${MES[d.getMonth()]}</small></div><div class="grow"><div class="t">${esc(e.title)}</div><div class="muted">${KINDS[e.kind]}${e.topic ? ' · ' + esc(tName(e.topic)) : ''}${e.time ? ' · ' + e.time : ''} · ${when}</div></div><button class="iconbtn ghost" data-act="editEvent" data-id="${e.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="ev ${e.done ? 'done' : ''}"><div class="datebox" style="background:${c}"><b>${d.getDate()}</b><small>${MES[d.getMonth()]}</small></div><div class="grow"><div class="t">${esc(e.title)}</div><div class="muted">${KINDS[e.kind]}${e.topic ? ' · ' + tNameLinks(e.topic) : ''}${e.time ? ' · ' + e.time : ''} · ${when}</div></div><button class="iconbtn ghost" data-act="editEvent" data-id="${e.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
 
 /* ---------- pomodoro ---------- */
@@ -582,7 +586,7 @@ function viewPomodoro() {
 function sessRow(x, hideTopic = false) {
   const sub = x.subject && subjName(x.subject);
   const hr = x.start ? new Date(x.start).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
-  return `<div class="item"><span style="width:10px;height:10px;border-radius:50%;background:${tColor(x.topic)};flex:none"></span><div class="grow"><b>${hideTopic ? (sub ? esc(sub) : esc(topic(x.topic)?.name || '')) : esc(tName(x.topic))}</b><div class="muted">${!hideTopic && sub ? esc(sub) + ' · ' : ''}${hideTopic ? fmtDate(x.date) + ' · ' : ''}${x.kind === 'pomodoro' ? '🍅 Pomodoro' : '✍️ Manual'}${hr ? ' · ' + hr : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div><b>${fmtMin(x.min)}</b><button class="iconbtn ghost" data-act="editSession" data-id="${x.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="item"><span style="width:10px;height:10px;border-radius:50%;background:${tColor(x.topic)};flex:none"></span><div class="grow"><b>${hideTopic ? (sub ? esc(sub) : esc(topic(x.topic)?.name || '')) : tNameLinks(x.topic)}</b><div class="muted">${!hideTopic && sub ? esc(sub) + ' · ' : ''}${hideTopic ? fmtDate(x.date) + ' · ' : ''}${x.kind === 'pomodoro' ? '🍅 Pomodoro' : '✍️ Manual'}${hr ? ' · ' + hr : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div><b>${fmtMin(x.min)}</b><button class="iconbtn ghost" data-act="editSession" data-id="${x.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
 function startTimer() {
   if (T.phase === 'focus' && (!T.topic || !topic(T.topic))) { alert('Escolha o tema antes de começar.'); $('ptopic')?.focus(); return; }
@@ -734,7 +738,7 @@ function subjRow(a, d = 0) {
 function taskRow(k, showTopic = false, hideSubj = false, indent = 0, hidePin = false) {
   const late = !k.done && k.due && k.due < today(), left = k.due ? Math.round((parse(k.due) - parse(today())) / 864e5) : null;
   const when = k.due ? (left === 0 ? 'hoje' : left === 1 ? 'amanhã' : left > 1 && left < 8 ? `em ${left} dias` : fmtDate(k.due)) : '';
-  return `<div class="item ${indent ? 'subtask' : ''}" style="${indent ? `padding-left:${indent}px` : ''}"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span>${(() => { const bits = []; if (showTopic) bits.push(`<span style="color:${tColor(k.topic)}">●</span> ${esc(tName(k.topic))}`); if (!hideSubj && k.subject && subjName(k.subject)) bits.push(`<span class="tag" style="--c:${tColor(k.topic)}">🏷 ${esc(subjName(k.subject))}</span>`); if (when) bits.push(`<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span>`); if (k.est) bits.push(`⏱ ${fmtMin(k.est)}`); return bits.length ? `<div class="muted">${bits.join(' · ')}</div>` : ''; })()}</div>${hidePin || (k.done && !k.week) ? '' : (() => { const cur = weekStart(today()), on = k.week === cur, fut = k.week && k.week > cur;
+  return `<div class="item ${indent ? 'subtask' : ''}" style="${indent ? `padding-left:${indent}px` : ''}"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span>${(() => { const bits = []; if (showTopic) bits.push(`<span style="color:${tColor(k.topic)}">●</span> ${tNameLinks(k.topic)}`); if (!hideSubj && k.subject && subjName(k.subject)) bits.push(`<span class="tag" style="--c:${tColor(k.topic)}">🏷 ${esc(subjName(k.subject))}</span>`); if (when) bits.push(`<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span>`); if (k.est) bits.push(`⏱ ${fmtMin(k.est)}`); return bits.length ? `<div class="muted">${bits.join(' · ')}</div>` : ''; })()}</div>${hidePin || (k.done && !k.week) ? '' : (() => { const cur = weekStart(today()), on = k.week === cur, fut = k.week && k.week > cur;
     const lbl = on ? `Sem ${isoWeek(cur)}${k.day ? ' · ' + WD[(parse(k.day).getDay() + 6) % 7] : ''}` : fut ? `Sem ${isoWeek(k.week)}` : `+ Sem ${isoWeek(cur)}`;
     return `<button class="pin ${on || fut ? 'on' : ''}" data-act="pinTask" data-id="${k.id}" title="${on ? 'Tirar da semana ' + isoWeek(cur) : 'Colocar na semana ' + isoWeek(cur)}">${lbl}</button>`; })()}${k.link && okLink(k.link) ? `<a class="pin on" href="${esc(k.link)}" target="_blank" rel="noopener noreferrer">Abrir ↗</a>` : ''}<button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
@@ -742,7 +746,7 @@ function taskRow(k, showTopic = false, hideSubj = false, indent = 0, hidePin = f
 // Bloco de estudo: disciplina + tempo reservados na semana, sem precisar de tarefa (task com plan: true).
 // As tarefas postas dentro dele guardam o id em "block" e aparecem logo abaixo.
 function blockRow(k) {
-  return `<div class="item"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feito"><div class="grow"><span class="strong ${k.done ? 'strike' : ''}"><span style="color:${tColor(k.topic)}">●</span> ${esc(tPath(k.topic))}</span>${k.est ? `<div class="muted">⏱ ${fmtMin(k.est)}</div>` : ''}</div><button class="pin" data-act="editTask" data-id="${k.id}">+ tarefa</button><button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="item"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feito"><div class="grow"><span class="strong ${k.done ? 'strike' : ''}"><span style="color:${tColor(k.topic)}">●</span> ${tPathLinks(k.topic)}</span>${k.est ? `<div class="muted">⏱ ${fmtMin(k.est)}</div>` : ''}</div><button class="pin" data-act="editTask" data-id="${k.id}">+ tarefa</button><button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
 function weekRows(list, deco = h => h) {
   const blocks = new Set(list.filter(k => k.plan).map(k => k.id));
@@ -1133,6 +1137,7 @@ $('content').addEventListener('click', e => {
     case 'import': importData(); break;
   }
 });
+$('content').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('plink')) e.target.click(); });
 $('content').addEventListener('submit', e => {
   const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault();
   const title = f.title.value.trim(), tid = f.dataset.id; if (!title) return;
