@@ -287,6 +287,8 @@ const descendants = id => { const out = new Set([id]); let grow = true; while (g
 const pathOf = id => { const out = []; let t = topic(id), g = 0; while (t && g++ < 10) { out.unshift(t); t = t.parent && topic(t.parent); } return out; };
 const depth = id => pathOf(id).length - 1;
 const tName = id => { const p = pathOf(id); if (!p.length) return 'Tema removido'; return p.slice(-2).map(t => t.name).join(' › '); };
+// Caminho completo, para saber de qual área/curso é (ex.: Idiomas › Inglês › Básico › Livro 1)
+const tPath = id => pathOf(id).map(t => t.name).join(' › ') || 'Tema removido';
 const tColor = id => topic(id)?.color || '#9a9a8f';
 const kindOf = t => t.kind || (t.parent ? 'curso' : 'area');
 const subjectsOf = id => state.subjects.filter(a => a.topic === id).sort(byOrder);
@@ -700,7 +702,7 @@ function taskRow(k, showTopic = false, hideSubj = false, indent = 0, hidePin = f
 // Bloco de estudo: disciplina + tempo reservados na semana, sem precisar de tarefa (task com plan: true).
 // As tarefas postas dentro dele guardam o id em "block" e aparecem logo abaixo.
 function blockRow(k) {
-  return `<div class="item"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feito"><div class="grow"><span class="strong ${k.done ? 'strike' : ''}"><span style="color:${tColor(k.topic)}">●</span> ${esc(tName(k.topic))}</span>${k.est ? `<div class="muted">⏱ ${fmtMin(k.est)}</div>` : ''}</div><button class="pin" data-act="editTask" data-id="${k.id}">+ tarefa</button><button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="item"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feito"><div class="grow"><span class="strong ${k.done ? 'strike' : ''}"><span style="color:${tColor(k.topic)}">●</span> ${esc(tPath(k.topic))}</span>${k.est ? `<div class="muted">⏱ ${fmtMin(k.est)}</div>` : ''}</div><button class="pin" data-act="editTask" data-id="${k.id}">+ tarefa</button><button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
 function weekRows(list, deco = h => h) {
   const blocks = new Set(list.filter(k => k.plan).map(k => k.id));
@@ -775,7 +777,7 @@ function planWeekDialog(ws) {
   const q = x => M.querySelector(x);
   const pushNew = () => { const t = q('#pb_topic').value; if (!t) return false; blocks.push({ id: uid(), topic: t, est: +q('#pb_est').value || null, day: q('#pb_day').value || null }); q('#pb_topic').value = ''; q('#pb_est').value = ''; return true; };
   const paint = () => {
-    q('#pblocks').innerHTML = blocks.map(b => `<div class="pblock"><span class="grow"><span style="color:${tColor(b.topic)}">●</span> ${esc(tName(b.topic))}</span><select data-be="${b.id}" aria-label="Tempo">${estOptions(b.est)}</select><select data-bd="${b.id}" aria-label="Dia">${dayOptions(ws, b.day)}</select><button type="button" class="iconbtn ghost" data-bx="${b.id}" aria-label="Tirar">✕</button></div>`).join('');
+    q('#pblocks').innerHTML = blocks.map(b => `<div class="pblock"><span class="grow"><span style="color:${tColor(b.topic)}">●</span> ${esc(tPath(b.topic))}</span><select data-be="${b.id}" aria-label="Tempo">${estOptions(b.est)}</select><select data-bd="${b.id}" aria-label="Dia">${dayOptions(ws, b.day)}</select><button type="button" class="iconbtn ghost" data-bx="${b.id}" aria-label="Tirar">✕</button></div>`).join('');
     const of = id => blocks.find(b => b.id === id);
     M.querySelectorAll('[data-be]').forEach(e => e.onchange = () => { of(e.dataset.be).est = +e.value || null; });
     M.querySelectorAll('[data-bd]').forEach(e => e.onchange = () => { of(e.dataset.bd).day = e.value || null; });
