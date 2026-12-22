@@ -637,7 +637,7 @@ function sumGoals(list) {
   return { goal: on.reduce((a, x) => a + (x.per === per ? x.goal : x.goal * PER_YEAR[x.per]), 0), per, auto: true };
 }
 const effGoal = t => t.goal > 0 ? { goal: t.goal, per: gper(t), auto: false } : sumGoals(kids(t.id).map(effGoal));
-const fmtH = h => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, useGrouping: false }).format(h);
+const fmtH = h => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2, useGrouping: false }).format(h);
 const goalLabel = t => { const e = effGoal(t); return fmtMin(e.goal * 60) + '/' + GPER[e.per || 'week'][1]; };
 function goalStatus(t, ref) { const e = effGoal(t), per = e.per || gper(t), r = perRange(per, ref), g = e.goal * 60, m = minutes(descendants(t.id), r.from, r.to); return { t, per, g, m, p: g ? Math.min(1, m / g) : 0 }; }
 // Progresso de um tema: assuntos e subassuntos concluídos em tudo que está dentro dele
@@ -918,7 +918,8 @@ function sessionDialog(id, topicId) {
     commit(s => { if (x) Object.assign(s.sessions.find(y => y.id === x.id), v); else s.sessions.push({ id: uid(), start: null, kind: 'manual', ...v }); });
   }, { del: () => { if (confirm('Excluir este registro?')) { commit(s => { s.sessions = s.sessions.filter(y => y.id !== x.id); }); closeModal(); } } });
 }
-const roundGoal = v => Math.max(0, Math.min(3000, Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 2) / 2));
+// metas aceitam frações de hora (0,75 = 45 min), com até 2 casas
+const roundGoal = v => Math.max(0, Math.min(3000, Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 100) / 100));
 function goalDialog(id) {
   const t = topic(id); if (!t) return;
   const sum = sumGoals(kids(id).map(effGoal));
