@@ -102,7 +102,7 @@ function valid(s) {
     const okS = x => x && ID.test(x.id) && ID.test(x.topic) && DATE.test(x.date) && typeof x.min === 'number' && x.min > 0 && x.min <= 1440 && ['pomodoro', 'manual'].includes(x.kind) && (x.note == null || typeof x.note === 'string') && (x.subject == null || ID.test(x.subject));
     const okE = e => e && ID.test(e.id) && typeof e.title === 'string' && DATE.test(e.date) && e.kind in KINDS && (e.topic === null || ID.test(e.topic)) && typeof e.done === 'boolean' && (e.time == null || /^\d{2}:\d{2}$/.test(e.time));
     const okA = a => a && ID.test(a.id) && ID.test(a.topic) && typeof a.title === 'string' && a.status in SSTAT && typeof a.order === 'number' && (a.note == null || typeof a.note === 'string') && (a.parent == null || ID.test(a.parent));
-    const okK = k => k && ID.test(k.id) && ID.test(k.topic) && typeof k.title === 'string' && typeof k.done === 'boolean' && (k.week == null || DATE.test(k.week)) && (k.day == null || DATE.test(k.day)) && (k.due == null || DATE.test(k.due)) && (k.subject == null || ID.test(k.subject)) && (k.est == null || (Number.isInteger(k.est) && k.est >= 1 && k.est <= 1440)) && (k.plan == null || typeof k.plan === 'boolean') && (k.block == null || ID.test(k.block)) && (k.link == null || okLink(k.link));
+    const okK = k => k && ID.test(k.id) && ID.test(k.topic) && typeof k.title === 'string' && typeof k.done === 'boolean' && (k.week == null || DATE.test(k.week)) && (k.day == null || DATE.test(k.day)) && (k.due == null || DATE.test(k.due)) && (k.subject == null || ID.test(k.subject)) && (k.est == null || (Number.isInteger(k.est) && k.est >= 1 && k.est <= 1440)) && (k.plan == null || typeof k.plan === 'boolean') && (k.block == null || ID.test(k.block)) && (k.link == null || okLink(k.link)) && (k.order == null || typeof k.order === 'number');
     const st = s.settings, okSet = ['focus', 'short', 'long', 'every'].every(k => Number.isInteger(st[k]) && st[k] >= 1 && st[k] <= 180) && typeof st.sound === 'boolean' && typeof st.auto === 'boolean';
     return s.topics.every(okT) && s.sessions.every(okS) && s.events.every(okE) && s.subjects.every(okA) && s.tasks.every(okK) && okSet;
   } catch { return false; }
@@ -745,7 +745,7 @@ function viewTema() {
   const path = pathOf(t.id), ch = kids(t.id), ids = descendants(t.id), wk = range({ mode: 'week', ref: today() });
   const wkMin = minutes(ids, wk.from, wk.to), total = minutes(ids, '0000-01-01', '9999-12-31');
   const subs = subjectsOf(t.id), doneS = subs.filter(a => a.status === 'done').length;
-  const tasks = state.tasks.filter(k => !k.plan && k.topic === t.id).sort((a, b) => (a.done - b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
+  const tasks = topicTasks(t.id);
   const sess = state.sessions.filter(s => ids.has(s.topic)).sort((a, b) => b.date.localeCompare(a.date) || (b.start || '').localeCompare(a.start || '')).slice(0, 8);
   const canChild = path.length < MAXDEPTH && (kindOf(t) !== 'disciplina' || ch.length > 0);
   const nextKind = childKind(t.id), childLabel = TKINDS[nextKind].toLowerCase();
@@ -773,7 +773,7 @@ function viewTema() {
       <form class="taskform" data-form="task" data-id="${t.id}"><input name="title" placeholder="Nova tarefa (ex.: Lista de exercícios)" maxlength="100" required>
         <div class="addrow" style="margin-top:6px"><select name="subject" aria-label="Etiqueta (assunto)">${subjOptions(t.id, lastSubj[t.id] || null, subs.length ? '🏷 Sem etiqueta' : '🏷 Sem assuntos ainda')}</select><button class="primary">+</button></div></form>
       ${subs.length > 1 && tasks.length ? `<div class="chips">${[['', 'Todas'], ...(() => { const o = []; const walk = pid => subjKids(t.id, pid).forEach(a => { if (tasks.some(k => subjDesc(a.id).has(k.subject))) o.push([a.id, a.title]); walk(a.id); }); walk(null); return o; })()].map(([id, l]) => `<button class="chip ${(taskFilter[t.id] || '') === id ? 'on' : ''}" data-act="taskFilter" data-id="${id}" data-topic="${t.id}">${esc(l)}</button>`).join('')}</div>` : ''}
-      <div class="list">${(() => { const f = taskFilter[t.id], list = f ? tasks.filter(k => subjDesc(f).has(k.subject)) : tasks; return list.map(k => taskRow(k, false, false)).join('') || '<p class="empty">Nenhuma tarefa ainda.</p>'; })()}</div>
+      <div class="list">${(() => { const f = taskFilter[t.id], list = f ? tasks.filter(k => subjDesc(f).has(k.subject)) : tasks; return list.map(k => taskRow(k, false, false, 0, false, { many: list.filter(x => x.done === k.done).length > 1 })).join('') || '<p class="empty">Nenhuma tarefa ainda.</p>'; })()}</div>
     </div>
   </div>
   <div class="card"><div class="head"><h3>${icon('clock')}Estudos recentes</h3><button class="small" data-act="newSession" data-id="${t.id}">+ Registrar</button></div>${sess.length ? `<div class="list">${sess.map(x => sessRow(x, true)).join('')}</div>` : '<p class="empty">Nenhum estudo registrado ainda.</p>'}</div>`;
@@ -783,14 +783,26 @@ function subjOptions(tid, sel, blank) {
   return (blank != null ? `<option value="">${esc(blank)}</option>` : '') + walk(null, 0);
 }
 const subjPath = id => { const out = []; let a = state.subjects.find(x => x.id === id), g = 0; while (a && g++ < 10) { out.unshift(a.title); a = a.parent && state.subjects.find(x => x.id === a.parent); } return out.join(' › '); };
+const gripHtml = (title, many) => `<button type="button" class="grip" ${many ? '' : 'style="visibility:hidden"'} title="Arraste para reordenar" aria-label="Reordenar ${esc(title)}: arraste ou use as setas para cima e para baixo"><svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg></button>`;
+// Tarefas da disciplina: por prazo até ela arrastar alguma; depois vale a ordem dela (as novas entram no fim). Feitas sempre embaixo.
+function topicTasks(tid) {
+  const l = state.tasks.filter(k => !k.plan && k.topic === tid), own = l.some(k => k.order != null), o = k => own ? k.order ?? 1e9 : 0;
+  return l.sort((a, b) => (a.done - b.done) || (o(a) - o(b)) || (a.due || '9999').localeCompare(b.due || '9999'));
+}
+// ids = nova ordem das tarefas visíveis; com filtro ligado, as escondidas ficam onde estavam
+function orderTasks(ids) {
+  const k0 = state.tasks.find(k => k.id === ids[0]); if (!k0) return;
+  const set = new Set(ids), q = ids.slice(), all = topicTasks(k0.topic).map(k => set.has(k.id) ? q.shift() : k.id);
+  commit(s => all.forEach((id, i) => { const k = s.tasks.find(x => x.id === id); if (k) k.order = i; }));
+}
 function subjRow(a, d = 0) {
   const kidsN = state.subjects.filter(x => x.parent === a.id).length, m = state.sessions.filter(x => subjDesc(a.id).has(x.subject)).reduce((x, y) => x + y.min, 0);
-  return `<div class="item srow" data-subj="${a.id}" data-depth="${d}" style="padding-left:${d * 26}px"><button type="button" class="grip" ${subjKids(a.topic, a.parent || null).length > 1 ? '' : 'style="visibility:hidden"'} title="Arraste para reordenar" aria-label="Reordenar ${esc(a.title)}: arraste ou use as setas para cima e para baixo"><svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg></button><button class="st st-${a.status}" data-act="cycleSubj" data-id="${a.id}" title="Mudar situação">${a.status === 'done' ? '✓' : a.status === 'doing' ? '◐' : ''}</button><div class="grow"><span class="${a.status === 'done' ? 'strike' : ''}${d ? '' : ' strong'}">${esc(a.title)}</span><div class="muted">${SSTAT[a.status]}${kidsN ? ` · ${kidsN} subassunto${kidsN > 1 ? 's' : ''}` : ''}${(() => { const ts = state.tasks.filter(k => k.subject === a.id && !k.done), late = ts.filter(k => k.due && k.due < today()).length; return ts.length ? ` · ${ts.length} tarefa${ts.length > 1 ? 's' : ''}${late ? ` <b style="color:#a2543c">(${late} atrasada${late > 1 ? 's' : ''})</b>` : ''}` : ''; })()}${m ? ' · ' + fmtMin(m) : ''}${a.note ? ' · ' + esc(a.note) : ''}</div></div><button class="iconbtn ghost" data-act="studySubj" data-id="${a.id}" aria-label="Estudar este assunto" style="color:${tColor(a.topic)}">${icon('play', 'width="14" height="14"')}</button><button class="iconbtn ghost" data-act="editSubj" data-id="${a.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="item srow" data-subj="${a.id}" data-depth="${d}" style="padding-left:${d * 26}px">${gripHtml(a.title, subjKids(a.topic, a.parent || null).length > 1)}<button class="st st-${a.status}" data-act="cycleSubj" data-id="${a.id}" title="Mudar situação">${a.status === 'done' ? '✓' : a.status === 'doing' ? '◐' : ''}</button><div class="grow"><span class="${a.status === 'done' ? 'strike' : ''}${d ? '' : ' strong'}">${esc(a.title)}</span><div class="muted">${SSTAT[a.status]}${kidsN ? ` · ${kidsN} subassunto${kidsN > 1 ? 's' : ''}` : ''}${(() => { const ts = state.tasks.filter(k => k.subject === a.id && !k.done), late = ts.filter(k => k.due && k.due < today()).length; return ts.length ? ` · ${ts.length} tarefa${ts.length > 1 ? 's' : ''}${late ? ` <b style="color:#a2543c">(${late} atrasada${late > 1 ? 's' : ''})</b>` : ''}` : ''; })()}${m ? ' · ' + fmtMin(m) : ''}${a.note ? ' · ' + esc(a.note) : ''}</div></div><button class="iconbtn ghost" data-act="studySubj" data-id="${a.id}" aria-label="Estudar este assunto" style="color:${tColor(a.topic)}">${icon('play', 'width="14" height="14"')}</button><button class="iconbtn ghost" data-act="editSubj" data-id="${a.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
-function taskRow(k, showTopic = false, hideSubj = false, indent = 0, hidePin = false) {
+function taskRow(k, showTopic = false, hideSubj = false, indent = 0, hidePin = false, drag = null) {
   const late = !k.done && k.due && k.due < today(), left = k.due ? Math.round((parse(k.due) - parse(today())) / 864e5) : null;
   const when = k.due ? (left === 0 ? 'hoje' : left === 1 ? 'amanhã' : left > 1 && left < 8 ? `em ${left} dias` : fmtDate(k.due)) : '';
-  return `<div class="item ${indent ? 'subtask' : ''}" style="${indent ? `padding-left:${indent}px` : ''}"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span>${(() => { const bits = []; if (showTopic) bits.push(`<span style="color:${tColor(k.topic)}">●</span> ${tNameLinks(k.topic)}`); if (!hideSubj && k.subject && subjName(k.subject)) bits.push(`<span class="tag" style="--c:${tColor(k.topic)}">🏷 ${esc(subjName(k.subject))}</span>`); if (when) bits.push(`<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span>`); if (k.est) bits.push(`⏱ ${fmtMin(k.est)}`); return bits.length ? `<div class="muted">${bits.join(' · ')}</div>` : ''; })()}</div>${hidePin || (k.done && !k.week) ? '' : (() => { const cur = weekStart(today()), on = k.week === cur, fut = k.week && k.week > cur;
+  return `<div class="item ${indent ? 'subtask' : ''}${drag ? ' srow" data-kind="task" data-depth="0" data-grp="' + (k.done ? 1 : 0) + '" data-subj="' + k.id : ''}" style="${indent ? `padding-left:${indent}px` : ''}">${drag ? gripHtml(k.title, drag.many) : ''}<input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feita"><div class="grow"><span class="${k.done ? 'strike' : ''}">${esc(k.title)}</span>${(() => { const bits = []; if (showTopic) bits.push(`<span style="color:${tColor(k.topic)}">●</span> ${tNameLinks(k.topic)}`); if (!hideSubj && k.subject && subjName(k.subject)) bits.push(`<span class="tag" style="--c:${tColor(k.topic)}">🏷 ${esc(subjName(k.subject))}</span>`); if (when) bits.push(`<span style="${late ? 'color:#a2543c;font-weight:700' : ''}">${late ? 'atrasada · ' : ''}${when}</span>`); if (k.est) bits.push(`⏱ ${fmtMin(k.est)}`); return bits.length ? `<div class="muted">${bits.join(' · ')}</div>` : ''; })()}</div>${hidePin || (k.done && !k.week) ? '' : (() => { const cur = weekStart(today()), on = k.week === cur, fut = k.week && k.week > cur;
     const lbl = on ? `Sem ${isoWeek(cur)}${k.day ? ' · ' + WD[(parse(k.day).getDay() + 6) % 7] : ''}` : fut ? `Sem ${isoWeek(k.week)}` : `+ Sem ${isoWeek(cur)}`;
     return `<button class="pin ${on || fut ? 'on' : ''}" data-act="pinTask" data-id="${k.id}" title="${on ? 'Tirar da semana ' + isoWeek(cur) : 'Colocar na semana ' + isoWeek(cur)}">${lbl}</button>`; })()}${k.link && okLink(k.link) ? `<a class="pin on" href="${esc(k.link)}" target="_blank" rel="noopener noreferrer">Abrir ↗</a>` : ''}<button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
@@ -954,7 +966,7 @@ document.addEventListener('pointerdown', e => {
   e.preventDefault(); grip.focus({ preventScroll: true });
   const list = grip.closest('.list'), row = grip.closest('.srow'), depth = +row.dataset.depth, pid = e.pointerId;
   const block = r => { const out = [r]; let n = r.nextElementSibling; while (n && +n.dataset.depth > +r.dataset.depth) { out.push(n); n = n.nextElementSibling; } return out; };
-  const near = (r, dir) => { const mine = block(r); let n = dir < 0 ? r.previousElementSibling : mine[mine.length - 1].nextElementSibling; while (dir < 0 && n && +n.dataset.depth > depth) n = n.previousElementSibling; return n && +n.dataset.depth === depth ? n : null; };
+  const near = (r, dir) => { const mine = block(r); let n = dir < 0 ? r.previousElementSibling : mine[mine.length - 1].nextElementSibling; while (dir < 0 && n && +n.dataset.depth > depth) n = n.previousElementSibling; return n && +n.dataset.depth === depth && n.dataset.grp === row.dataset.grp ? n : null; };
   const siblings = () => { let f = row, n; while ((n = near(f, -1))) f = n; const out = [f]; while ((n = near(out[out.length - 1], 1))) out.push(n); return out.map(x => x.dataset.subj); };
   const before = siblings().join(), mine = block(row), off = e.clientY - row.getBoundingClientRect().top;
   let y = e.clientY, raf = 0;
@@ -976,14 +988,17 @@ document.addEventListener('pointerdown', e => {
     mine.forEach(x => x.classList.remove('dragging'));
     if (!list.isConnected) return; // a tela foi redesenhada no meio do arraste
     if (ev.type === 'pointercancel') { render(); return; }
-    const ids = siblings(); if (ids.join() !== before) commit(s => ids.forEach((id, i) => { const a = s.subjects.find(x => x.id === id); if (a) a.order = i; }));
+    const ids = siblings(); if (ids.join() === before) return;
+    if (row.dataset.kind === 'task') orderTasks(ids); else commit(s => ids.forEach((id, i) => { const a = s.subjects.find(x => x.id === id); if (a) a.order = i; }));
   };
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
   raf = requestAnimationFrame(loop);
 });
 document.addEventListener('keydown', e => {
   const grip = e.target.closest?.('.grip'); if (!grip || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
-  e.preventDefault(); const id = grip.closest('.srow').dataset.subj; moveSubj(id, e.key === 'ArrowUp' ? -1 : 1); document.querySelector(`[data-subj="${id}"] .grip`)?.focus();
+  e.preventDefault(); const row = grip.closest('.srow'), id = row.dataset.subj, dir = e.key === 'ArrowUp' ? -1 : 1;
+  if (row.dataset.kind === 'task') { const ids = [...row.closest('.list').querySelectorAll(`.srow[data-grp="${row.dataset.grp}"]`)].map(x => x.dataset.subj), i = ids.indexOf(id), j = i + dir; if (j >= 0 && j < ids.length) { [ids[i], ids[j]] = [ids[j], ids[i]]; orderTasks(ids); } }
+  else moveSubj(id, dir); document.querySelector(`[data-subj="${id}"] .grip`)?.focus();
 });
 function taskDialog(id) {
   const k = state.tasks.find(x => x.id === id); if (!k) return;
@@ -1004,7 +1019,7 @@ function taskDialog(id) {
 
     const link = f.link.value.trim() || null; if (link && !okLink(link)) { alert('O link precisa começar com https://'); return false; }
     const est = f.est.value === '' ? null : Math.round(+f.est.value); if (est !== null && !(est >= 1 && est <= 1440)) { alert('Tempo previsto entre 1 e 1440 minutos.'); return false; }
-    commit(s => Object.assign(s.tasks.find(x => x.id === k.id), { ...(f.day ? { day: f.day.value || null } : {}), title, due: f.due.value || null, done: f.done.value === '1', topic: topicId, subject, est, link }));
+    commit(s => Object.assign(s.tasks.find(x => x.id === k.id), { ...(f.day ? { day: f.day.value || null } : {}), title, due: f.due.value || null, done: f.done.value === '1', topic: topicId, subject, est, link, ...(topicId !== k.topic && k.order != null ? { order: null } : {}) }));
   }, { del: () => { if (confirm('Excluir esta tarefa?')) { commit(s => { s.tasks = s.tasks.filter(x => x.id !== k.id); }); closeModal(); } } });
 }
 function topicDialog(id, parent = null) {
