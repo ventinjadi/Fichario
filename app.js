@@ -785,7 +785,7 @@ function subjOptions(tid, sel, blank) {
 const subjPath = id => { const out = []; let a = state.subjects.find(x => x.id === id), g = 0; while (a && g++ < 10) { out.unshift(a.title); a = a.parent && state.subjects.find(x => x.id === a.parent); } return out.join(' › '); };
 function subjRow(a, d = 0) {
   const kidsN = state.subjects.filter(x => x.parent === a.id).length, m = state.sessions.filter(x => subjDesc(a.id).has(x.subject)).reduce((x, y) => x + y.min, 0);
-  return `<div class="item" style="padding-left:${d * 26}px"><button class="st st-${a.status}" data-act="cycleSubj" data-id="${a.id}" title="Mudar situação">${a.status === 'done' ? '✓' : a.status === 'doing' ? '◐' : ''}</button><div class="grow"><span class="${a.status === 'done' ? 'strike' : ''}${d ? '' : ' strong'}">${esc(a.title)}</span><div class="muted">${SSTAT[a.status]}${kidsN ? ` · ${kidsN} subassunto${kidsN > 1 ? 's' : ''}` : ''}${(() => { const ts = state.tasks.filter(k => k.subject === a.id && !k.done), late = ts.filter(k => k.due && k.due < today()).length; return ts.length ? ` · ${ts.length} tarefa${ts.length > 1 ? 's' : ''}${late ? ` <b style="color:#a2543c">(${late} atrasada${late > 1 ? 's' : ''})</b>` : ''}` : ''; })()}${m ? ' · ' + fmtMin(m) : ''}${a.note ? ' · ' + esc(a.note) : ''}</div></div><button class="iconbtn ghost" data-act="studySubj" data-id="${a.id}" aria-label="Estudar este assunto" style="color:${tColor(a.topic)}">${icon('play', 'width="14" height="14"')}</button><button class="iconbtn ghost" data-act="editSubj" data-id="${a.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="item srow" data-subj="${a.id}" data-depth="${d}" style="padding-left:${d * 26}px"><button type="button" class="grip" ${subjKids(a.topic, a.parent || null).length > 1 ? '' : 'style="visibility:hidden"'} title="Arraste para reordenar" aria-label="Reordenar ${esc(a.title)}: arraste ou use as setas para cima e para baixo"><svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg></button><button class="st st-${a.status}" data-act="cycleSubj" data-id="${a.id}" title="Mudar situação">${a.status === 'done' ? '✓' : a.status === 'doing' ? '◐' : ''}</button><div class="grow"><span class="${a.status === 'done' ? 'strike' : ''}${d ? '' : ' strong'}">${esc(a.title)}</span><div class="muted">${SSTAT[a.status]}${kidsN ? ` · ${kidsN} subassunto${kidsN > 1 ? 's' : ''}` : ''}${(() => { const ts = state.tasks.filter(k => k.subject === a.id && !k.done), late = ts.filter(k => k.due && k.due < today()).length; return ts.length ? ` · ${ts.length} tarefa${ts.length > 1 ? 's' : ''}${late ? ` <b style="color:#a2543c">(${late} atrasada${late > 1 ? 's' : ''})</b>` : ''}` : ''; })()}${m ? ' · ' + fmtMin(m) : ''}${a.note ? ' · ' + esc(a.note) : ''}</div></div><button class="iconbtn ghost" data-act="studySubj" data-id="${a.id}" aria-label="Estudar este assunto" style="color:${tColor(a.topic)}">${icon('play', 'width="14" height="14"')}</button><button class="iconbtn ghost" data-act="editSubj" data-id="${a.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
 function taskRow(k, showTopic = false, hideSubj = false, indent = 0, hidePin = false) {
   const late = !k.done && k.due && k.due < today(), left = k.due ? Math.round((parse(k.due) - parse(today())) / 864e5) : null;
@@ -948,6 +948,43 @@ function moveSubj(id, dir) {
   if (j < 0 || j >= sib.length) return;
   commit(s => { sib.forEach((x, k) => { s.subjects.find(y => y.id === x.id).order = k; }); s.subjects.find(y => y.id === sib[i].id).order = j; s.subjects.find(y => y.id === sib[j].id).order = i; });
 }
+// Arrastar pelos 6 pontinhos: o assunto anda junto com os subassuntos dele, entre os irmãos do mesmo nível
+document.addEventListener('pointerdown', e => {
+  const grip = e.target.closest?.('.grip'); if (!grip || e.button || !e.isPrimary) return;
+  e.preventDefault(); grip.focus({ preventScroll: true });
+  const list = grip.closest('.list'), row = grip.closest('.srow'), depth = +row.dataset.depth, pid = e.pointerId;
+  const block = r => { const out = [r]; let n = r.nextElementSibling; while (n && +n.dataset.depth > +r.dataset.depth) { out.push(n); n = n.nextElementSibling; } return out; };
+  const near = (r, dir) => { const mine = block(r); let n = dir < 0 ? r.previousElementSibling : mine[mine.length - 1].nextElementSibling; while (dir < 0 && n && +n.dataset.depth > depth) n = n.previousElementSibling; return n && +n.dataset.depth === depth ? n : null; };
+  const siblings = () => { let f = row, n; while ((n = near(f, -1))) f = n; const out = [f]; while ((n = near(out[out.length - 1], 1))) out.push(n); return out.map(x => x.dataset.subj); };
+  const before = siblings().join(), mine = block(row), off = e.clientY - row.getBoundingClientRect().top;
+  let y = e.clientY, raf = 0;
+  mine.forEach(x => x.classList.add('dragging'));
+  // quem se move na página são os vizinhos; assim o toque nunca perde o item arrastado
+  const place = () => {
+    for (let g = 0; g < 200; g++) {
+      const top = y - off, h = mine.reduce((n, x) => n + x.offsetHeight, 0), up = near(row, -1), down = near(row, 1);
+      if (up) { const b = block(up), t = b[0].getBoundingClientRect().top, bh = b.reduce((n, x) => n + x.offsetHeight, 0); if (top < t + bh / 2 && top < row.getBoundingClientRect().top) { mine[mine.length - 1].after(...b); continue; } }
+      if (down) { const b = block(down), t = b[0].getBoundingClientRect().top, bh = b.reduce((n, x) => n + x.offsetHeight, 0); if (top + h > t + bh / 2 && top > row.getBoundingClientRect().top) { row.before(...b); continue; } }
+      break;
+    }
+  };
+  const loop = () => { const v = y < 90 ? -8 : y > innerHeight - 70 ? 8 : 0; if (v) { scrollBy(0, v); place(); } raf = requestAnimationFrame(loop); };
+  const move = ev => { if (ev.pointerId !== pid) return; y = ev.clientY; place(); };
+  const end = ev => {
+    if (ev.pointerId !== pid) return;
+    cancelAnimationFrame(raf); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
+    mine.forEach(x => x.classList.remove('dragging'));
+    if (!list.isConnected) return; // a tela foi redesenhada no meio do arraste
+    if (ev.type === 'pointercancel') { render(); return; }
+    const ids = siblings(); if (ids.join() !== before) commit(s => ids.forEach((id, i) => { const a = s.subjects.find(x => x.id === id); if (a) a.order = i; }));
+  };
+  document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+  raf = requestAnimationFrame(loop);
+});
+document.addEventListener('keydown', e => {
+  const grip = e.target.closest?.('.grip'); if (!grip || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+  e.preventDefault(); const id = grip.closest('.srow').dataset.subj; moveSubj(id, e.key === 'ArrowUp' ? -1 : 1); document.querySelector(`[data-subj="${id}"] .grip`)?.focus();
+});
 function taskDialog(id) {
   const k = state.tasks.find(x => x.id === id); if (!k) return;
   if (k.plan) return blockDialog(k);
