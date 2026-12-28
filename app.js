@@ -506,7 +506,11 @@ function evRow(e) {
 const TKEY = 'fichario-timer';
 let T = (() => { try { const t = JSON.parse(localStorage.getItem(TKEY)); if (t && ['focus', 'short', 'long'].includes(t.phase)) return t; } catch {} return null; })() || { phase: 'focus', running: false, endsAt: null, remaining: null, topic: null, count: 0, startedAt: null };
 const dur = ph => (state.settings[ph] || 25) * 60;
-const remaining = () => T.running ? Math.max(0, Math.round((T.endsAt - Date.now()) / 1000)) : (T.remaining ?? dur(T.phase));
+// Duração da etapa em andamento: fica guardada ao começar, para não mudar se o ajuste mudar em outro aparelho
+const total = () => T.total || dur(T.phase);
+const inProgress = () => T.running || T.remaining != null;
+const remaining = () => T.running ? Math.max(0, Math.round((T.endsAt - Date.now()) / 1000)) : (T.remaining ?? total());
+const FOCUS_PRESETS = [25, 30, 45], FOCUS_MAX = 600;
 const saveT = () => localStorage.setItem(TKEY, JSON.stringify(T));
 const mmss = s => pad(Math.floor(s / 60)) + ':' + pad(s % 60);
 const PH = { focus: 'Foco', short: 'Pausa curta', long: 'Pausa longa' };
@@ -520,7 +524,7 @@ function notify(msg) {
   try { if ('Notification' in window && Notification.permission === 'granted' && document.hidden) navigator.serviceWorker?.ready.then(r => r.showNotification('Fichário', { body: msg, icon: 'icon.svg', tag: 'fichario-timer' })); } catch {}
 }
 /* ---------- estante: cada área é um fichário que engorda ---------- */
-// 1 folha = 1 pomodoro concluído ou 25 minutos de estudo registrados
+// 1 folha = 25 minutos de estudo registrados
 const sheets = min => Math.floor(min / 25);
 // Fichário deitado, visto pela lombada. A altura (grossura) cresce com as folhas.
 const FACES = ['ᵔᴗᵔ', '•ᴗ•', '^ᴗ^', '•◡•', 'ᵔ◡ᵔ'];
@@ -553,7 +557,7 @@ function shelfCard(compact = false) {
   for (const b of list) { const p = piles.reduce((m, x) => x.h < m.h ? x : m); p.b.push(b); p.h += b.h; }
   piles.sort((a, b) => b.h - a.h); if (piles.length > 2) piles.splice(0, 0, ...piles.splice(1, 1)); // a mais alta no meio
   return `<div class="card"><div class="head"><h3>${icon('book')}Estante</h3><span class="muted">${total} folha${total === 1 ? '' : 's'}${week ? ` · +${week} esta semana` : ''}</span></div>
-    ${compact ? '' : `<p class="muted" style="margin:-6px 0 12px">Cada pomodoro (ou 25 min de estudo) é uma folha nova no fichário da área. Quanto mais folhas, mais gordinho.</p>`}
+    ${compact ? '' : `<p class="muted" style="margin:-6px 0 12px">Cada 25 min de estudo viram uma folha nova no fichário da área. Quanto mais folhas, mais gordinho.</p>`}
     <div class="desk">${piles.map(p => `<div class="pile">${p.b.slice().reverse().map((b, i, arr) => `<button class="slab" style="z-index:${arr.length - i}" data-act="openTopic" data-id="${b.t.id}" title="${esc(b.t.name)}: ${b.n} folha${b.n === 1 ? '' : 's'}${b.w ? ` (+${b.w} esta semana)` : ''}">${b.w ? `<span class="grew">+${b.w}</span>` : ''}${slabSVG(b.t, b.n, b.i)}</button>`).join('')}</div>`).join('')}</div>
     <p class="muted" style="margin-top:10px;text-align:center">${list.slice(0, 6).map(b => `<span style="color:${b.t.color}">●</span> ${esc(b.t.name)} ${b.n}`).join(' · ')}${list.length > 6 ? ' · …' : ''}</p>
   </div>`;
@@ -561,19 +565,20 @@ function shelfCard(compact = false) {
 let toastT;
 function toast(msg) { let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); } el.innerHTML = msg; el.className = 'show'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, 3800); }
 function viewPomodoro() {
-  const s = state.settings, rem = remaining(), total = dur(T.phase), C = 2 * Math.PI * 92;
+  const s = state.settings, rem = remaining(), tot = total(), foc = Math.round((T.phase === 'focus' ? tot : dur('focus')) / 60), own = !FOCUS_PRESETS.includes(foc), C = 2 * Math.PI * 92;
   const todayS = state.sessions.filter(x => x.date === today()).sort((a, b) => (b.start || '').localeCompare(a.start || ''));
   const done = T.count % s.every;
   return `<div class="grid2">
   <div class="card timer">
     <div class="seg">${['focus', 'short', 'long'].map(p => `<button data-act="phase" data-v="${p}" class="${T.phase === p ? 'on' : ''}">${PH[p]}</button>`).join('')}</div>
-    <div class="ring"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="none" stroke="#ffffff22" stroke-width="10"/><circle id="ringbar" cx="100" cy="100" r="92" fill="none" stroke="${T.phase === 'focus' ? '#f3d58f' : '#93b38c'}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - rem / total)}"/></svg>
+    <div class="ring"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="none" stroke="#ffffff22" stroke-width="10"/><circle id="ringbar" cx="100" cy="100" r="92" fill="none" stroke="${T.phase === 'focus' ? '#f3d58f' : '#93b38c'}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - rem / tot)}"/></svg>
       <div class="time"><b id="clock">${mmss(rem)}</b><span>${T.phase === 'focus' ? (T.running ? 'concentrada' : 'pronta para focar') : 'respire, alongue, beba água'}</span></div></div>
+    ${T.phase === 'focus' ? `<div class="mins" role="group" aria-label="Tempo de foco">${FOCUS_PRESETS.map(m => `<button data-act="focusMin" data-v="${m}" class="${foc === m ? 'on' : ''}" aria-pressed="${foc === m}">${m} min</button>`).join('')}<button data-act="focusOwn" class="${own ? 'on' : ''}" aria-pressed="${own}">${own ? `${foc} min ✎` : 'Outro…'}</button></div>` : ''}
     <select id="ptopic" data-act="ptopic" aria-label="Tema">${topicOptions(T.topic, { blank: 'Escolha o tema…' })}</select>
     ${T.topic && subjectsOf(T.topic).length ? `<select id="psubj" aria-label="Assunto" style="margin-top:8px"><option value="">Assunto (opcional)</option>${(() => { const walk = (pid, d) => subjKids(T.topic, pid).map(a => `<option value="${a.id}" ${T.subject === a.id ? 'selected' : ''}>${'\u2003'.repeat(d)}${a.status === 'done' ? '✓ ' : ''}${esc(a.title)}</option>` + walk(a.id, d + 1)).join(''); return walk(null, 0); })()}</select>` : ''}
     <div class="ctl">
-      <button class="go" data-act="toggle">${T.running ? 'Pausar' : (rem < total ? 'Continuar' : 'Começar')}</button>
-      ${rem < total || T.running ? `<button data-act="finish">${T.phase === 'focus' ? 'Encerrar' : 'Pular pausa'}</button>` : `<button data-act="skip">Pular</button>`}
+      <button class="go" data-act="toggle">${T.running ? 'Pausar' : (rem < tot ? 'Continuar' : 'Começar')}</button>
+      ${rem < tot || T.running ? `<button data-act="finish">${T.phase === 'focus' ? 'Encerrar' : 'Pular pausa'}</button>` : `<button data-act="skip">Pular</button>`}
     </div>
     <div class="dots">${Array.from({ length: s.every }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</div>
     <p style="margin-top:8px;color:#cfe0db;font-size:13px">${done} de ${s.every} até a pausa longa · ${s.focus}/${s.short}/${s.long} min <button class="link" style="color:#f3d58f" data-act="settings">Ajustar</button></p>
@@ -594,10 +599,30 @@ function startTimer() {
   try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {}
   const rem = remaining();
   if (T.phase === 'focus' && !T.startedAt) T.startedAt = new Date().toISOString();
-  T.running = true; T.endsAt = Date.now() + rem * 1000; T.remaining = null; saveT(); render();
+  T.total = total(); T.running = true; T.endsAt = Date.now() + rem * 1000; T.remaining = null; saveT(); render();
 }
 function pauseTimer() { T.remaining = remaining(); T.running = false; T.endsAt = null; saveT(); render(); }
-function setPhase(ph, run = false) { T.phase = ph; T.running = false; T.endsAt = null; T.remaining = null; T.startedAt = null; saveT(); if (run) startTimer(); else render(); }
+function setPhase(ph, run = false) { T.phase = ph; T.running = false; T.endsAt = null; T.remaining = null; T.total = null; T.startedAt = null; saveT(); if (run) startTimer(); else render(); }
+// Troca o tempo de foco. Com o relógio em andamento, o que já foi estudado continua contando.
+function setFocusMin(min) {
+  if (T.phase === 'focus' && inProgress()) {
+    const spent = total() - remaining();
+    if (min * 60 <= spent) { alert(`Você já estudou ${Math.floor(spent / 60)} min neste pomodoro. Escolha um tempo maior ou toque em Encerrar.`); return false; }
+    if (blocked) return commit(() => {});
+    const rem = min * 60 - spent; T.total = min * 60;
+    if (T.running) T.endsAt = Date.now() + rem * 1000; else T.remaining = rem;
+    saveT();
+  }
+  return state.settings.focus === min ? (render(), true) : commit(s => { s.settings.focus = min; });
+}
+function focusDialog() {
+  openModal(`<h2>Tempo de foco</h2>
+    <label>Quantos minutos?</label><input name="min" type="number" min="1" max="${FOCUS_MAX}" step="1" required inputmode="numeric" value="${Math.round((T.phase === 'focus' ? total() : dur('focus')) / 60)}">
+    <p class="muted">Fica valendo para os próximos pomodoros também.</p>
+    <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Usar</button></div>`,
+  f => { const x = Math.round(+f.min.value); return x >= 1 && x <= FOCUS_MAX ? setFocusMin(x) : false; });
+  $('modal').querySelector('[name=min]').select();
+}
 function addSession(min, startIso, endTs) {
   const date = iso(new Date(endTs || Date.now()));
   const subject = T.subject && state.subjects.some(a => a.id === T.subject && a.topic === T.topic) ? T.subject : null;
@@ -606,7 +631,7 @@ function addSession(min, startIso, endTs) {
 function complete() {
   const wasFocus = T.phase === 'focus', ends = T.endsAt;
   if (wasFocus) {
-    if (T.topic && topic(T.topic)) { addSession(state.settings.focus, T.startedAt, ends); const r = pathOf(T.topic)[0]; if (r) toast(`📄 Nova folha no fichário de <b>${esc(r.name)}</b>`); }
+    if (T.topic && topic(T.topic)) { const r = pathOf(T.topic)[0], n = () => r ? sheets(minutes(descendants(r.id), '0000-01-01', '9999-12-31')) : 0, n0 = n(); addSession(Math.round(total() / 60), T.startedAt, ends); if (n() > n0) toast(`📄 Nova folha no fichário de <b>${esc(r.name)}</b>`); }
     T.count++;
   }
   beep();
@@ -616,15 +641,15 @@ function complete() {
 }
 function finishEarly() {
   if (T.phase !== 'focus') { setPhase('focus'); return; }
-  const spent = Math.floor((dur('focus') - remaining()) / 60);
+  const spent = Math.floor((total() - remaining()) / 60);
   if (spent >= 1 && T.topic && confirm(`Salvar ${spent} min de estudo de ${tName(T.topic)}?`)) { addSession(spent, T.startedAt); }
   else if (!confirm('Descartar este pomodoro?')) return;
   setPhase('focus');
 }
 function paintTimer() {
   const rem = remaining(), on = T.running;
-  const c = $('clock'); if (c) { c.textContent = mmss(rem); const r = $('ringbar'), C = 2 * Math.PI * 92; if (r) r.setAttribute('stroke-dashoffset', C * (1 - rem / dur(T.phase))); }
-  const showMini = user && tab !== 'pomodoro' && (on || (T.remaining != null && T.remaining < dur(T.phase)));
+  const c = $('clock'); if (c) { c.textContent = mmss(rem); const r = $('ringbar'), C = 2 * Math.PI * 92; if (r) r.setAttribute('stroke-dashoffset', C * (1 - rem / total())); }
+  const showMini = user && tab !== 'pomodoro' && (on || (T.remaining != null && T.remaining < total()));
   $('mini').hidden = !showMini;
   if (showMini) $('mini').textContent = `${T.phase === 'focus' ? '🍅' : '☕'} ${mmss(rem)}${T.phase === 'focus' && T.topic ? ' · ' + (topic(T.topic)?.name || '') : ''}${on ? '' : ' (pausado)'}`;
   $('sidetimer').textContent = on ? `${PH[T.phase]} · ${mmss(rem)}` : '';
@@ -1074,16 +1099,17 @@ function goalsDialog() {
 function settingsDialog() {
   const s = state.settings, n = (k, l, max) => `<div class="grow"><label>${l}</label><input name="${k}" type="number" min="1" max="${max}" required inputmode="numeric" value="${s[k]}"></div>`;
   openModal(`<h2>Ajustes do pomodoro</h2>
-    <div class="row">${n('focus', 'Foco (min)', 180)}${n('short', 'Pausa curta', 60)}</div>
+    <div class="row">${n('focus', 'Foco (min)', FOCUS_MAX)}${n('short', 'Pausa curta', 60)}</div>
     <div class="row">${n('long', 'Pausa longa', 90)}${n('every', 'Pausa longa a cada', 12)}</div>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" name="sound" style="width:20px;height:20px" ${s.sound ? 'checked' : ''}>Som e vibração ao terminar</label>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" name="auto" style="width:20px;height:20px" ${s.auto ? 'checked' : ''}>Começar a próxima etapa sozinho</label>
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => {
-    const v = {}; for (const k of ['focus', 'short', 'long', 'every']) { const x = Math.round(+f[k].value); if (!(x >= 1 && x <= 180)) return false; v[k] = x; }
+    const v = {}; for (const k of ['focus', 'short', 'long', 'every']) { const x = Math.round(+f[k].value); if (!(x >= 1 && x <= (k === 'focus' ? FOCUS_MAX : 180))) return false; v[k] = x; }
     v.sound = f.sound.checked; v.auto = f.auto.checked;
+    if (v.focus !== s.focus && setFocusMin(v.focus) === false) return false;
     commit(st => { st.settings = v; });
-    if (!T.running) { T.remaining = null; saveT(); render(); }
+    if (!T.running && T.phase !== 'focus') { T.remaining = null; T.total = null; saveT(); render(); }
   });
 }
 
@@ -1111,6 +1137,8 @@ $('content').addEventListener('click', e => {
     case 'skip': complete(); break;
     case 'finish': finishEarly(); break;
     case 'settings': settingsDialog(); break;
+    case 'focusMin': setFocusMin(+v); break;
+    case 'focusOwn': focusDialog(); break;
     case 'newSession': sessionDialog(null, id); break;
     case 'openTopic': curTopic = id; addingTask = null; go('tema'); break;
     case 'newChild': topicDialog(null, id); break;
