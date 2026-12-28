@@ -914,7 +914,7 @@ function taskDialog(id) {
   const subs = subjectsOf(k.topic);
   openModal(`<h2>Tarefa</h2><label>O quê</label><input name="title" required maxlength="100" value="${esc(k.title)}">
     <div class="row"><div class="grow"><label>Prazo</label><input name="due" type="date" value="${k.due || ''}"></div><div class="grow"><label>Feita?</label><select name="done"><option value="0">Não</option><option value="1" ${k.done ? 'selected' : ''}>Sim</option></select></div></div>
-    <label>Tempo previsto (minutos)</label><input name="est" type="number" min="1" max="1440" step="5" inputmode="numeric" placeholder="Ex.: 30" value="${k.est || ''}">
+    <label>Tempo previsto (minutos)</label><input name="est" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="Ex.: 30" value="${k.est || ''}">
     <label>Link (opcional)</label><input name="link" type="url" maxlength="500" placeholder="Ex.: https://… do PDF ou da aula" value="${esc(k.link || '')}">
     <label>Disciplina</label><select name="topic">${topicOptions(k.topic)}</select>
     <label>Etiqueta (assunto)</label><select name="subject">${subjOptions(k.topic, k.subject, subs.length ? 'Sem etiqueta' : 'Sem assuntos nesta disciplina')}</select>
