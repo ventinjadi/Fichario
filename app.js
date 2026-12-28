@@ -779,8 +779,22 @@ function weekRows(list, deco = h => h) {
 }
 const plannedMin = list => { const b = new Set(list.filter(k => k.plan && k.est).map(k => k.id)); return list.reduce((n, k) => n + (b.has(k.block) ? 0 : k.est || 0), 0); };
 const plannedTxt = list => { const m = plannedMin(list); return m ? ` · ⏱ ${fmtMin(m)} previstos` : ''; };
-const EST = [15, 30, 45, 60, 75, 90, 105, 120, 150, 180, 210, 240, 300, 360, 480];
-const estOptions = (v, blank = 'Sem tempo') => `<option value="">${blank}</option>` + [...new Set(v ? [...EST, v] : EST)].sort((a, b) => a - b).map(m => `<option value="${m}" ${m === v ? 'selected' : ''}>${fmtMin(m)}</option>`).join('');
+const EST = [15, 20, 25, 30, 45, 60, 75, 90, 105, 120, 150, 180, 210, 240, 300, 360, 480];
+const estOptions = (v, blank = 'Sem tempo') => `<option value="">${blank}</option>` + [...new Set(v ? [...EST, v] : EST)].sort((a, b) => a - b).map(m => `<option value="${m}" ${m === v ? 'selected' : ''}>${fmtMin(m)}</option>`).join('') + '<option value="outro">Outro tempo…</option>';
+// "Outro tempo…": pergunta os minutos e troca a opção pelo valor digitado, antes dos onchange de cada select
+document.addEventListener('change', e => {
+  const sel = e.target; if (sel.tagName !== 'SELECT') return;
+  if (sel.value === 'outro') {
+    const prev = sel.dataset.prev ?? [...sel.options].find(o => o.defaultSelected)?.value ?? '';
+    const txt = prompt('Quantos minutos? (de 1 a 1440)', ''), n = txt === null || !txt.trim() ? null : Number(txt.trim().replace(',', '.'));
+    if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 1440)) alert('Digite só os minutos, um número inteiro de 1 a 1440.');
+    if (Number.isInteger(n) && n >= 1 && n <= 1440) {
+      if (![...sel.options].some(o => o.value === String(n))) sel.add(new Option(fmtMin(n), n), [...sel.options].find(o => o.value === 'outro' || +o.value > n));
+      sel.value = String(n);
+    } else sel.value = prev;
+  }
+  sel.dataset.prev = sel.value;
+}, true);
 const dayOptions = (ws, v, blank = 'Dia') => `<option value="">${blank}</option>` + WD.map((w, i) => { const d = addDays(ws, i); return `<option value="${d}" ${v === d ? 'selected' : ''}>${w} ${parse(d).getDate()}</option>`; }).join('');
 // Número da semana no ano (padrão ISO: semanas de segunda a domingo)
 function isoWeek(ds) { const d = parse(ds); d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7); const y1 = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y1) / 864e5 - 3 + (y1.getDay() + 6) % 7) / 7); }
@@ -844,7 +858,7 @@ function planWeekDialog(ws) {
   const M = $('modal'), orig = state.tasks.filter(k => k.plan && k.week === ws && topic(k.topic)).map(k => ({ id: k.id, topic: k.topic, est: k.est || null, day: k.day || null }));
   let blocks = structuredClone(orig);
   const q = x => M.querySelector(x);
-  const pushNew = () => { const t = q('#pb_topic').value; if (!t) return false; blocks.push({ id: uid(), topic: t, est: +q('#pb_est').value || null, day: q('#pb_day').value || null }); q('#pb_topic').value = ''; q('#pb_est').value = ''; return true; };
+  const pushNew = () => { const t = q('#pb_topic').value; if (!t) return false; blocks.push({ id: uid(), topic: t, est: +q('#pb_est').value || null, day: q('#pb_day').value || null }); q('#pb_topic').value = ''; q('#pb_est').value = q('#pb_est').dataset.prev = ''; return true; };
   const paint = () => {
     q('#pblocks').innerHTML = blocks.map(b => `<div class="pblock"><span class="grow"><span style="color:${tColor(b.topic)}">●</span> ${esc(tPath(b.topic))}</span><select data-be="${b.id}" aria-label="Tempo">${estOptions(b.est)}</select><select data-bd="${b.id}" aria-label="Dia">${dayOptions(ws, b.day)}</select><button type="button" class="iconbtn ghost" data-bx="${b.id}" aria-label="Tirar">✕</button></div>`).join('');
     const of = id => blocks.find(b => b.id === id);
