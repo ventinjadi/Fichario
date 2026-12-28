@@ -308,6 +308,33 @@ function topicOptions(sel, { blank = false, exclude = null, maxDepth = 99 } = {}
   walk(roots(), 0);
   return h;
 }
+// Escolha de tema em árvore: abre toda recolhida; o <select> continua guardando o valor
+function pickTopic(sel) {
+  const d = $('picker'), opts = [...sel.options], ids = new Set(opts.map(o => o.value)), opened = new Set();
+  const inList = pid => state.topics.filter(t => ids.has(t.id) && (pid ? t.parent === pid : !ids.has(t.parent))).sort(byOrder);
+  const above = new Set(); for (let t = topic(sel.value); t; t = topic(t.parent)) above.add(t.id);
+  const blank = opts.find(o => !o.value);
+  const rows = (pid, depth) => inList(pid).map(t => {
+    const has = inList(t.id).length > 0, on = opened.has(t.id), cur = t.id === sel.value;
+    const pick = `data-pick="${t.id}"`;
+    return `<div class="prow ${above.has(t.id) ? 'cur' : ''}" style="padding-left:${depth * 16}px"><button type="button" class="pname" ${has ? `data-open="${t.id}" aria-expanded="${on}"` : pick}><i>${has ? (on ? '▾' : '▸') : ''}</i><span>${esc(t.name)}${cur ? ' ✓' : ''}</span></button>${has ? `<button type="button" class="small" ${pick} aria-label="Escolher ${esc(t.name)}">Escolher</button>` : ''}</div>${has && on ? rows(t.id, depth + 1) : ''}`;
+  }).join('');
+  const paint = () => { d.querySelector('.ptree').innerHTML = (blank ? `<div class="prow"><button type="button" class="pname" data-pick=""><i></i><span class="muted">${esc(blank.textContent)}</span></button></div>` : '') + rows(null, 0); };
+  d.innerHTML = '<div class="row between"><h2>Escolher</h2><button type="button" class="iconbtn ghost" data-close aria-label="Fechar">✕</button></div><p class="muted">Toque para abrir. Para usar o grupo inteiro, toque em Escolher.</p><div class="ptree"></div>';
+  paint();
+  d.onclick = e => {
+    if (e.target === d || e.target.closest('[data-close]')) { d.close(); return; }
+    const o = e.target.closest('[data-open]'), k = e.target.closest('[data-pick]');
+    if (o) { const id = o.dataset.open; opened.has(id) ? opened.delete(id) : opened.add(id); paint(); d.querySelector(`[data-open="${id}"]`)?.focus({ preventScroll: true }); }
+    else if (k) {
+      d.close(); const el = sel.isConnected ? sel : sel.id && $(sel.id); if (!el || el.value === k.dataset.pick) return;
+      el.value = k.dataset.pick; el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
+  d.showModal(); d.scrollTop = 0;
+}
+document.addEventListener('click', e => { const w = e.target.closest?.('.tsel'); if (w) { e.preventDefault(); pickTopic(w.querySelector('select')); } });
+document.addEventListener('keydown', e => { const w = e.target.closest?.('.tsel'); if (w && ['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); pickTopic(w.querySelector('select')); } });
 const minutes = (ids, from, to) => state.sessions.reduce((s, x) => s + ((!ids || ids.has(x.topic)) && x.date >= from && x.date <= to ? x.min : 0), 0);
 
 /* ---------- períodos ---------- */
@@ -574,7 +601,7 @@ function viewPomodoro() {
     <div class="ring"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="none" stroke="#ffffff22" stroke-width="10"/><circle id="ringbar" cx="100" cy="100" r="92" fill="none" stroke="${T.phase === 'focus' ? '#f3d58f' : '#93b38c'}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - rem / tot)}"/></svg>
       <div class="time"><b id="clock">${mmss(rem)}</b><span>${T.phase === 'focus' ? (T.running ? 'concentrada' : 'pronta para focar') : 'respire, alongue, beba água'}</span></div></div>
     ${T.phase === 'focus' ? `<div class="mins" role="group" aria-label="Tempo de foco">${FOCUS_PRESETS.map(m => `<button data-act="focusMin" data-v="${m}" class="${foc === m ? 'on' : ''}" aria-pressed="${foc === m}">${m} min</button>`).join('')}<button data-act="focusOwn" class="${own ? 'on' : ''}" aria-pressed="${own}">${own ? `${foc} min ✎` : 'Outro…'}</button></div>` : ''}
-    <select id="ptopic" data-act="ptopic" aria-label="Tema">${topicOptions(T.topic, { blank: 'Escolha o tema…' })}</select>
+    <span class="tsel" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Escolher na lista"><select tabindex="-1" id="ptopic" data-act="ptopic" aria-label="Tema">${topicOptions(T.topic, { blank: 'Escolha o tema…' })}</select></span>
     ${T.topic && subjectsOf(T.topic).length ? `<select id="psubj" aria-label="Assunto" style="margin-top:8px"><option value="">Assunto (opcional)</option>${(() => { const walk = (pid, d) => subjKids(T.topic, pid).map(a => `<option value="${a.id}" ${T.subject === a.id ? 'selected' : ''}>${'\u2003'.repeat(d)}${a.status === 'done' ? '✓ ' : ''}${esc(a.title)}</option>` + walk(a.id, d + 1)).join(''); return walk(null, 0); })()}</select>` : ''}
     <div class="ctl">
       <button class="go" data-act="toggle">${T.running ? 'Pausar' : (rem < tot ? 'Continuar' : 'Começar')}</button>
@@ -848,7 +875,7 @@ function planWeekDialog(ws) {
     <div class="row between" style="margin-top:8px"><button type="button" class="chipbtn" data-w="${addDays(ws, -7)}" ${ws <= cur ? 'disabled' : ''}>‹</button><b>Semana ${isoWeek(ws)} · ${weekLabel(ws)}</b><button type="button" class="chipbtn" data-w="${addDays(ws, 7)}">›</button></div>
     <p class="muted" style="margin-top:8px">Escolha a disciplina e o tempo. As tarefas são opcionais e dá para colocar depois.</p>
     <div class="goallist"><p class="ghead">Disciplinas</p><div id="pblocks"></div>
-    <div class="padd"><select id="pb_topic" aria-label="Disciplina">${topicOptions(null, { blank: 'Escolha a disciplina' })}</select><div class="row"><select id="pb_est" aria-label="Tempo">${estOptions(null, 'Tempo')}</select><select id="pb_day" aria-label="Dia">${dayOptions(ws, null, 'Qualquer dia')}</select><button type="button" class="small" id="pb_add">+ Adicionar</button></div></div>
+    <div class="padd"><span class="tsel" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Escolher na lista"><select tabindex="-1" id="pb_topic" aria-label="Disciplina">${topicOptions(null, { blank: 'Escolha a disciplina' })}</select></span><div class="row"><select id="pb_est" aria-label="Tempo">${estOptions(null, 'Tempo')}</select><select id="pb_day" aria-label="Dia">${dayOptions(ws, null, 'Qualquer dia')}</select><button type="button" class="small" id="pb_add">+ Adicionar</button></div></div>
     ${groups.length ? '<p class="phead">Tarefas (opcional)</p>' : ''}${groups.map(g => `<p class="ghead"><span style="color:${tColor(g.id)}">●</span> ${esc(tName(g.id))}</p>${g.items.map(k => `<label class="planrow"><input type="checkbox" name="w_${k.id}" ${k.week === ws ? 'checked' : ''}><span class="grow">${esc(k.title)}${k.subject && subjName(k.subject) ? ` <span class="tag" style="--c:${tColor(k.topic)}">🏷 ${esc(subjName(k.subject))}</span>` : ''}${k.week && k.week !== ws ? `<span class="muted"> · ${k.week < cur ? 'de semana anterior' : 'na semana ' + isoWeek(k.week)}</span>` : ''}</span><select name="d_${k.id}" class="daysel" aria-label="Dia"><option value="">Dia</option>${WD.map((w, i) => { const d = addDays(ws, i); return `<option value="${d}" ${k.week === ws && k.day === d ? 'selected' : ''}>${w} ${parse(d).getDate()}</option>`; }).join('')}</select></label>`).join('')}`).join('')}</div>
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => { pushNew(); const sel = pend.map(k => [k.id, f['w_' + k.id].checked, f['d_' + k.id].value || null]); commit(s => { for (const [id, on, day] of sel) { const k = s.tasks.find(x => x.id === id); if (on) { k.week = ws; k.day = day; } else if (k.week === ws) { k.week = null; k.day = null; k.block = null; } }
@@ -878,7 +905,7 @@ function blockDialog(k) {
   const pend = () => { const ids = descendants($('modal').querySelector('[name=topic]')?.value || k.topic); return state.tasks.filter(x => !x.plan && (x.block === k.id || (!x.done && ids.has(x.topic) && !state.tasks.some(b => b.id === x.block && b.week === x.week)))); };
   const rows = () => pend().map(x => `<label class="planrow"><input type="checkbox" data-in="${x.id}" ${x.block === k.id ? 'checked' : ''}><span class="grow ${x.done ? 'strike' : ''}">${esc(x.title)}</span></label>`).join('');
   openModal(`<h2>Estudo planejado</h2>
-    <label>Disciplina</label><select name="topic">${topicOptions(k.topic)}</select>
+    <label>Disciplina</label><span class="tsel" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Escolher na lista"><select tabindex="-1" name="topic">${topicOptions(k.topic)}</select></span>
     <div class="row"><div class="grow"><label>Tempo</label><select name="est">${estOptions(k.est)}</select></div><div class="grow"><label>Dia (semana ${isoWeek(k.week)})</label><select name="day">${dayOptions(k.week, k.day, 'Qualquer dia')}</select></div></div>
     <label>Novas tarefas (opcional, uma por linha)</label><textarea name="news" rows="3" placeholder="Ex.: Ler capítulo 2"></textarea>
     <div id="btasks">${rows()}</div>
@@ -930,7 +957,7 @@ function taskDialog(id) {
     <div class="row"><div class="grow"><label>Prazo</label><input name="due" type="date" value="${k.due || ''}"></div><div class="grow"><label>Feita?</label><select name="done"><option value="0">Não</option><option value="1" ${k.done ? 'selected' : ''}>Sim</option></select></div></div>
     <label>Tempo previsto (minutos)</label><input name="est" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="Ex.: 30" value="${k.est || ''}">
     <label>Link (opcional)</label><input name="link" type="url" maxlength="500" placeholder="Ex.: https://… do PDF ou da aula" value="${esc(k.link || '')}">
-    <label>Disciplina</label><select name="topic">${topicOptions(k.topic)}</select>
+    <label>Disciplina</label><span class="tsel" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Escolher na lista"><select tabindex="-1" name="topic">${topicOptions(k.topic)}</select></span>
     <label>Etiqueta (assunto)</label><select name="subject">${subjOptions(k.topic, k.subject, subs.length ? 'Sem etiqueta' : 'Sem assuntos nesta disciplina')}</select>
     ${k.week ? `<label>Dia (semana ${isoWeek(k.week)})</label><select name="day"><option value="">Qualquer dia da semana</option>${WD.map((w, j) => { const d = addDays(k.week, j); return `<option value="${d}" ${k.day === d ? 'selected' : ''}>${w} · ${fmtDate(d)}</option>`; }).join('')}</select>` : ''}
     <div class="actions"><button type="button" data-m="del" class="danger">Excluir</button><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
@@ -956,7 +983,7 @@ function topicDialog(id, parent = null) {
   openModal(`<h2>${t ? 'Editar' : parent ? 'Novo dentro de ' + esc(topic(parent).name) : 'Nova área'}</h2>
     <label>Nome</label><input name="name" required maxlength="60" value="${esc(t?.name || '')}" placeholder="${parent ? 'Ex.: Gestão de Projetos' : 'Ex.: Direito'}">
     <label>Tipo</label><select name="kind">${Object.entries(TKINDS).map(([k, l]) => `<option value="${k}" ${kindDefault === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    <label>Fica dentro de</label><select name="parent"><option value="">— (área principal)</option>${topicOptions(t ? t.parent : parent, { exclude: ex, maxDepth: MAXDEPTH - 2 - h })}</select>
+    <label>Fica dentro de</label><span class="tsel" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Escolher na lista"><select tabindex="-1" name="parent"><option value="">— (área principal)</option>${topicOptions(t ? t.parent : parent, { exclude: ex, maxDepth: MAXDEPTH - 2 - h })}</select></span>
     <label>Meta (horas)</label><div class="row" style="flex-wrap:nowrap"><input name="goal" type="text" inputmode="decimal" maxlength="5" value="${t?.goal || ''}" placeholder="${t && effGoal(t).goal ? fmtH(effGoal(t).goal) : 0}" style="width:90px;flex:none"><select name="goalPer">${Object.entries(GPER).map(([k, v]) => `<option value="${k}" ${(t ? gper(t) : 'week') === k ? 'selected' : ''}>por ${v[1]}</option>`).join('')}</select></div>
     <label>Cor</label><div class="swatches">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>
     ${t ? `<div class="actions"><button type="button" data-m="up" class="small">↑ Subir</button><button type="button" data-m="down" class="small">↓ Descer</button><button type="button" data-m="del" class="danger small">${used ? 'Arquivar' : 'Excluir'}</button></div>` : ''}
@@ -1009,7 +1036,7 @@ function eventDialog(id) {
     <label>O quê</label><input name="title" required maxlength="80" value="${esc(e?.title || '')}" placeholder="Ex.: Prova de Gestão de Projetos">
     <label>Tipo</label><select name="kind">${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${(e?.kind || 'prova') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <div class="row"><div class="grow"><label>Data</label><input name="date" type="date" required value="${e?.date || today()}"></div><div class="grow"><label>Hora (opcional)</label><input name="time" type="time" value="${e?.time || ''}"></div></div>
-    <label>Tema</label><select name="topic">${topicOptions(e?.topic || null, { blank: 'Sem tema' })}</select>
+    <label>Tema</label><span class="tsel" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Escolher na lista"><select tabindex="-1" name="topic">${topicOptions(e?.topic || null, { blank: 'Sem tema' })}</select></span>
     <div class="actions">${e ? '<button type="button" data-m="del" class="danger">Excluir</button>' : ''}<button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => {
     const v = { title: f.title.value.trim(), kind: f.kind.value, date: f.date.value, time: f.time.value || null, topic: f.topic.value || null };
@@ -1050,7 +1077,7 @@ function sessionDialog(id, topicId) {
   const subOpts = (tid, sel) => `<option value="">—</option>` + (tid ? subjectsOf(tid).map(a => `<option value="${a.id}" ${sel === a.id ? 'selected' : ''}>${esc(a.title)}</option>`).join('') : '');
   setTimeout(() => { const f = $('modal').querySelector('form'); if (f?.topic) f.topic.onchange = () => { f.subject.innerHTML = subOpts(f.topic.value, null); }; });
   openModal(`<h2>${x ? 'Editar estudo' : 'Registrar estudo'}</h2>
-    <label>Tema</label><select name="topic" required>${topicOptions(t0, { blank: 'Escolha…' })}</select>
+    <label>Tema</label><span class="tsel" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Escolher na lista"><select tabindex="-1" name="topic" required>${topicOptions(t0, { blank: 'Escolha…' })}</select></span>
     <label>Assunto (opcional)</label><select name="subject">${subOpts(t0, x?.subject)}</select>
     <div class="row"><div class="grow"><label>Data</label><input name="date" type="date" required value="${x?.date || today()}"></div><div class="grow"><label>Minutos</label><input name="min" type="number" min="1" max="1440" required inputmode="numeric" value="${x?.min || 30}"></div></div>
     <label>Anotação (opcional)</label><input name="note" maxlength="120" value="${esc(x?.note || '')}" placeholder="Ex.: capítulo 3, exercícios">
