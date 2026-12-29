@@ -618,7 +618,7 @@ function viewPomodoro() {
 function sessRow(x, hideTopic = false) {
   const sub = x.subject && subjName(x.subject);
   const hr = x.start ? new Date(x.start).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
-  return `<div class="item"><span style="width:10px;height:10px;border-radius:50%;background:${tColor(x.topic)};flex:none"></span><div class="grow"><b>${hideTopic ? (sub ? esc(sub) : esc(topic(x.topic)?.name || '')) : tNameLinks(x.topic)}</b><div class="muted">${!hideTopic && sub ? esc(sub) + ' · ' : ''}${hideTopic ? fmtDate(x.date) + ' · ' : ''}${x.kind === 'pomodoro' ? '🍅 Pomodoro' : '✍️ Manual'}${hr ? ' · ' + hr : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div><b>${fmtMin(x.min)}</b><button class="iconbtn ghost" data-act="editSession" data-id="${x.id}" aria-label="Editar">${icon('edit')}</button></div>`;
+  return `<div class="item"><span style="width:10px;height:10px;border-radius:50%;background:${tColor(x.topic)};flex:none"></span><div class="grow"><b>${hideTopic ? (sub ? esc(sub) : esc(topic(x.topic)?.name || '')) : tNameLinks(x.topic)}</b><div class="muted">${!hideTopic && sub ? esc(sub) + ' · ' : ''}${hideTopic ? fmtDate(x.date) + ' · ' : ''}${x.kind === 'pomodoro' ? '🍅 Pomodoro' : '✍️ Manual'}${x.task ? ' · tarefa feita' : ''}${hr ? ' · ' + hr : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div><b>${fmtMin(x.min)}</b><button class="iconbtn ghost" data-act="editSession" data-id="${x.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
 function startTimer() {
   if (T.phase === 'focus' && (!T.topic || !topic(T.topic))) { alert('Escolha o tema antes de começar.'); $('ptopic')?.focus(); return; }
@@ -790,17 +790,46 @@ const taskKids = (id, s = state) => s.tasks.filter(x => x.parent === id && !x.pl
 const subLabel = k => { const p = parentTask(k); return p ? `<span class="uptask">↳ ${esc(p.title)}</span>` : ''; };
 // Marcar a principal marca as sub-tarefas; a última sub-tarefa conclui a principal; desmarcar uma reabre
 function setDone(s, id, v) {
-  const k = s.tasks.find(x => x.id === id); if (!k) return; k.done = v;
-  if (v) taskKids(id, s).forEach(x => { x.done = true; });
-  const p = k.parent && s.tasks.find(x => x.id === k.parent); if (p) p.done = taskKids(p.id, s).every(x => x.done);
+  const k = s.tasks.find(x => x.id === id); if (!k) return;
+  const put = (x, d) => { if (x.done === d) return; x.done = d; if (d) logDone(s, x); else unlogDone(s, x); };
+  put(k, v);
+  if (v) taskKids(id, s).forEach(x => put(x, true));
+  const p = k.parent && s.tasks.find(x => x.id === k.parent); if (p) put(p, taskKids(p.id, s).every(x => x.done));
 }
+/* Tarefa feita com tempo vira estudo registrado (sessão com o id da tarefa em "task").
+   k.cov guarda o que já estava coberto: { d: data, min: minutos já registrados pelo timer, in: conta dentro da principal/bloco }.
+   Só entra o que falta, para não contar em dobro com o pomodoro, as sub-tarefas ou o bloco planejado. */
+const holds = (s, k) => s.tasks.filter(x => x.id !== k.id && (x.parent === k.id || x.block === k.id));
+const logDate = k => { const t = today(); if (k.day) return k.day < t ? k.day : t; const end = k.week && addDays(k.week, 6); return end && end < t ? end : t; };
+function logDone(s, k) {
+  if (!k.est || !k.done || s.sessions.some(x => x.task === k.id)) return;
+  const d = logDate(k), box = s.tasks.find(x => (x.id === k.parent || x.id === k.block) && x.done && x.est && x.cov);
+  if (box) { k.cov = { d, min: 0, in: true }; return; }
+  const ids = descendants(k.topic), sum = (l, f) => l.reduce((n, x) => n + f(x), 0), inner = new Set(holds(s, k).map(x => x.id));
+  const within = sum(s.sessions.filter(x => inner.has(x.task)), x => x.min) + sum(s.tasks.filter(x => inner.has(x.id) && x.cov), x => x.cov.min);
+  const free = sum(s.sessions.filter(x => !x.task && x.date === d && ids.has(x.topic)), x => x.min) - sum(s.tasks.filter(x => x.id !== k.id && x.cov && x.cov.d === d && ids.has(x.topic)), x => x.cov.min);
+  const left = Math.max(0, k.est - within), had = Math.min(left, Math.max(0, free)), min = left - had;
+  k.cov = { d, min: had };
+  if (!min) return;
+  const subject = k.subject && s.subjects.some(a => a.id === k.subject && a.topic === k.topic) ? k.subject : null;
+  s.sessions.push({ id: uid(), topic: k.topic, subject, date: d, start: null, min, kind: 'pomodoro', note: k.plan ? null : k.title, task: k.id });
+  const a = subject && s.subjects.find(y => y.id === subject); if (a && a.status === 'todo') a.status = 'doing';
+  toast(`🍅 ${fmtMin(min)} de estudo registrados`);
+}
+function unlogDone(s, k) {
+  s.sessions = s.sessions.filter(x => x.task !== k.id); delete k.cov;
+  holds(s, k).filter(x => x.done && x.cov?.in).forEach(x => { delete x.cov; logDone(s, x); });
+}
+// Mudou o tempo, o dia ou a disciplina de uma tarefa já feita: refaz o registro dela
+const logKey = k => [k.est || '', k.day || '', k.topic].join('|');
+function relog(s, k, was) { if (k.done && logKey(k) !== was) { unlogDone(s, k); logDone(s, k); } }
 function okDone(id, v) { const n = v ? taskKids(id).filter(x => !x.done).length : 0; return !n || confirm(n > 1 ? `Concluir também as ${n} sub-tarefas que faltam?` : 'Concluir também a sub-tarefa que falta?'); }
 // A sub-tarefa nova começa na mesma semana e dia da principal
 function addSubs(s, pid, titles) {
   const p = s.tasks.find(x => x.id === pid); if (!p || !titles.length) return;
   const on = p.week && p.week >= weekStart(today());
   for (const title of titles) s.tasks.push({ id: uid(), topic: p.topic, parent: p.id, title, due: null, done: false, subject: p.subject || null, week: on ? p.week : null, day: on ? p.day || null : null, block: on ? p.block || null : null });
-  p.done = false;
+  if (p.done) { p.done = false; unlogDone(s, p); }
 }
 // Muda semana/dia da principal levando junto as sub-tarefas pendentes que estavam na mesma semana e dia
 function moveTask(s, k, week, day) {
@@ -931,7 +960,7 @@ function planWeekDialog(ws) {
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => { pushNew(); const sel = pend.map(k => [k.id, f['w_' + k.id].checked, f['d_' + k.id].value || null]); commit(s => { for (const [id, on, day] of sel) { const k = s.tasks.find(x => x.id === id); if (on) { k.week = ws; k.day = day; } else if (k.week === ws) { k.week = null; k.day = null; k.block = null; } }
     for (const o of orig) if (!blocks.some(b => b.id === o.id)) dropBlock(s, o.id);
-    for (const b of blocks) { const k = s.tasks.find(x => x.id === b.id); if (!k) s.tasks.push({ id: b.id, topic: b.topic, title: 'Estudar', due: null, done: false, subject: null, plan: true, est: b.est, week: ws, day: b.day }); else { if (k.day !== b.day) s.tasks.forEach(x => { if (x.block === b.id && x.week === ws) x.day = b.day; }); k.est = b.est; k.day = b.day; } }
+    for (const b of blocks) { const k = s.tasks.find(x => x.id === b.id); if (!k) s.tasks.push({ id: b.id, topic: b.topic, title: 'Estudar', due: null, done: false, subject: null, plan: true, est: b.est, week: ws, day: b.day }); else { if (k.day !== b.day) s.tasks.forEach(x => { if (x.block === b.id && x.week === ws) x.day = b.day; }); const key = logKey(k); k.est = b.est; k.day = b.day; relog(s, k, key); } }
   }); });
   const M = $('modal'), orig = state.tasks.filter(k => k.plan && k.week === ws && topic(k.topic)).map(k => ({ id: k.id, topic: k.topic, est: k.est || null, day: k.day || null }));
   let blocks = structuredClone(orig);
@@ -968,7 +997,7 @@ function blockDialog(k) {
     const day = f.day.value || null, est = +f.est.value || null, news = f.news.value.split('\n').map(x => x.trim().slice(0, 300)).filter(Boolean);
     const sel = [...f.querySelectorAll('[data-in]')].map(x => [x.dataset.in, x.checked]);
     commit(s => {
-      Object.assign(s.tasks.find(x => x.id === k.id), { topic: tid, day, est });
+      const b = s.tasks.find(x => x.id === k.id), key = logKey(b); Object.assign(b, { topic: tid, day, est }); relog(s, b, key);
       s.tasks.forEach(x => { if (x.block === k.id && x.week === k.week) x.day = day; });
       for (const [id, on] of sel) { const x = s.tasks.find(y => y.id === id); if (on && x.block !== k.id) Object.assign(x, { block: k.id, week: k.week, day }); else if (!on && x.block === k.id) x.block = null; }
       for (const title of news) s.tasks.push({ id: uid(), topic: tid, title, due: null, done: false, subject: null, week: k.week, day, block: k.id });
@@ -1069,12 +1098,13 @@ function taskDialog(id) {
     const done = f.done.value === '1'; if (done !== k.done && !okDone(k.id, done)) return false;
     const due = f.due.value || null, day = f.day ? f.day.value || null : undefined, moved = topicId !== k.topic || pid !== (up?.id || null);
     commit(s => {
-      const x = s.tasks.find(y => y.id === k.id), was = x.done;
+      const x = s.tasks.find(y => y.id === k.id), was = x.done, key = logKey(x);
       if (day !== undefined && day !== (x.day || null)) moveTask(s, x, x.week, day);
       if (topicId !== x.topic) taskKids(x.id, s).forEach(y => { y.topic = topicId; y.subject = subject; });
       Object.assign(x, { title, due, topic: topicId, subject, est, link, parent: pid, ...(moved && x.order != null ? { order: null } : {}) });
       if (done !== was) setDone(s, x.id, done);
-      else if (pid && !done) s.tasks.find(y => y.id === pid).done = false;
+      else if (pid && !done) { const y = s.tasks.find(y => y.id === pid); if (y.done) { y.done = false; unlogDone(s, y); } }
+      if (done === was) relog(s, x, key);
       addSubs(s, x.id, news);
     });
   }, { del: () => { if (confirm(ks.length ? `Excluir esta tarefa e ${ks.length > 1 ? `as ${ks.length} sub-tarefas` : 'a sub-tarefa'} dela?` : up ? 'Excluir esta sub-tarefa?' : 'Excluir esta tarefa?')) { commit(s => { s.tasks = s.tasks.filter(x => x.id !== k.id && x.parent !== k.id); }); closeModal(); } } });
