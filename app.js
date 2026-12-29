@@ -766,11 +766,11 @@ function viewTema() {
   <div class="grid2">
     <div class="card"><div class="head"><h3>${icon('book')}Assuntos ${subs.length ? `<span class="muted" style="font:13px system-ui">${doneS}/${subs.length}</span>` : ''}</h3></div>
       ${subs.length ? `<div class="bar" style="margin:-4px 0 8px"><i style="width:${doneS / subs.length * 100}%;background:${t.color}"></i></div>` : ''}
-      <form class="addrow" data-form="subject" data-id="${t.id}"><input name="title" placeholder="Novo assunto (ex.: Capítulo 2 – Orçamento)" maxlength="100" required><button class="primary">+</button></form>
+      <form class="addrow" data-form="subject" data-id="${t.id}"><input name="title" placeholder="Novo assunto (ex.: Capítulo 2 – Orçamento)" maxlength="300" required><button class="primary">+</button></form>
       <div class="list">${(() => { const walk = (pid, d) => subjKids(t.id, pid).map(a => subjRow(a, d) + walk(a.id, d + 1)).join(''); return walk(null, 0); })() || '<p class="empty">Liste os assuntos para acompanhar o que já estudou.</p>'}</div>
     </div>
     <div class="card"><div class="head"><h3>${icon('check')}Tarefas</h3>${(() => { const n = allTasks.filter(k => !k.done).length; return n ? `<span class="muted">${n} pendente${n > 1 ? 's' : ''}</span>` : ''; })()}</div>
-      <form class="taskform" data-form="task" data-id="${t.id}"><input name="title" placeholder="Nova tarefa (ex.: Lista de exercícios)" maxlength="100" required>
+      <form class="taskform" data-form="task" data-id="${t.id}"><input name="title" placeholder="Nova tarefa (ex.: Lista de exercícios)" maxlength="300" required>
         <div class="addrow" style="margin-top:6px"><select name="subject" aria-label="Etiqueta (assunto)">${subjOptions(t.id, lastSubj[t.id] || null, subs.length ? '🏷 Sem etiqueta' : '🏷 Sem assuntos ainda')}</select><button class="primary">+</button></div></form>
       ${subs.length > 1 && tasks.length ? `<div class="chips">${[['', 'Todas'], ...(() => { const o = []; const walk = pid => subjKids(t.id, pid).forEach(a => { if (allTasks.some(k => subjDesc(a.id).has(k.subject))) o.push([a.id, a.title]); walk(a.id); }); walk(null); return o; })()].map(([id, l]) => `<button class="chip ${(taskFilter[t.id] || '') === id ? 'on' : ''}" data-act="taskFilter" data-id="${id}" data-topic="${t.id}">${esc(l)}</button>`).join('')}</div>` : ''}
       <div class="list">${(() => { const f = taskFilter[t.id], list = f ? tasks.filter(k => [k, ...taskKids(k.id)].some(x => subjDesc(f).has(x.subject))) : tasks; return list.map(k => taskTree(k, list.filter(x => x.done === k.done).length > 1)).join('') || '<p class="empty">Nenhuma tarefa ainda.</p>'; })()}</div>
@@ -814,7 +814,7 @@ let addingSub = null;
 function taskTree(k, many) {
   const ks = taskKids(k.id);
   return taskRow(k, false, false, 0, false, { many }) + (ks.length && subsShown(k) ? ks.map(x => taskRow(x, false, x.subject === k.subject, 26, false, { many: ks.length > 1, sub: true })).join('') : '')
-    + (addingSub === k.id ? `<form class="addrow subform" data-form="sub" data-id="${k.id}" data-depth="1"><input name="title" placeholder="Nova sub-tarefa" aria-label="Nova sub-tarefa" maxlength="100" required><button class="primary" aria-label="Adicionar sub-tarefa">+</button></form>` : '');
+    + (addingSub === k.id ? `<form class="addrow subform" data-form="sub" data-id="${k.id}" data-depth="1"><input name="title" placeholder="Nova sub-tarefa" aria-label="Nova sub-tarefa" maxlength="300" required><button class="primary" aria-label="Adicionar sub-tarefa">+</button></form>` : '');
 }
 // Tarefas da disciplina: por prazo até ela arrastar alguma; depois vale a ordem dela (as novas entram no fim). Feitas sempre embaixo.
 function topicTasks(tid) {
@@ -963,7 +963,7 @@ function blockDialog(k) {
     <div class="actions"><button type="button" data-m="del" class="danger">Excluir</button><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => {
     const tid = f.topic.value; if (!tid) return false;
-    const day = f.day.value || null, est = +f.est.value || null, news = f.news.value.split('\n').map(x => x.trim().slice(0, 100)).filter(Boolean);
+    const day = f.day.value || null, est = +f.est.value || null, news = f.news.value.split('\n').map(x => x.trim().slice(0, 300)).filter(Boolean);
     const sel = [...f.querySelectorAll('[data-in]')].map(x => [x.dataset.in, x.checked]);
     commit(s => {
       Object.assign(s.tasks.find(x => x.id === k.id), { topic: tid, day, est });
@@ -976,10 +976,10 @@ function blockDialog(k) {
 }
 function subjectDialog(id) {
   const a = state.subjects.find(x => x.id === id); if (!a) return;
-  openModal(`<h2>Assunto</h2><label>Nome</label><input name="title" required maxlength="100" value="${esc(a.title)}">
+  openModal(`<h2>Assunto</h2><label>Nome</label><input name="title" required maxlength="300" value="${esc(a.title)}">
     <label>Situação</label><select name="status">${Object.entries(SSTAT).map(([k, l]) => `<option value="${k}" ${a.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    <label>Anotação (opcional)</label><input name="note" maxlength="120" value="${esc(a.note || '')}" placeholder="Ex.: rever exercícios 4 a 7">
-    <label>Novo subassunto (opcional)</label><input name="child" maxlength="100" placeholder="Ex.: Ensaio a vazio">
+    <label>Anotação (opcional)</label><input name="note" maxlength="300" value="${esc(a.note || '')}" placeholder="Ex.: rever exercícios 4 a 7">
+    <label>Novo subassunto (opcional)</label><input name="child" maxlength="300" placeholder="Ex.: Ensaio a vazio">
     ${subjKids(a.topic, a.id).length ? `<p class="muted" style="margin-top:4px">Já tem: ${subjKids(a.topic, a.id).map(x => esc(x.title)).join(', ')}</p>` : ''}
     <div class="actions"><button type="button" data-m="up" class="small">↑</button><button type="button" data-m="down" class="small">↓</button><button type="button" data-m="del" class="danger small">Excluir</button></div>
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
@@ -1046,7 +1046,7 @@ function taskDialog(id) {
   const ks = taskKids(k.id), up = parentTask(k);
   const upOptions = tid => '<option value="">Nenhuma (é uma tarefa principal)</option>' + topicTasks(tid).filter(x => x.id !== k.id && (!x.done || x === up)).map(x => `<option value="${x.id}" ${x === up ? 'selected' : ''}>${esc(x.title)}</option>`).join('');
   const subs = subjectsOf(k.topic);
-  openModal(`<h2>${up ? 'Sub-tarefa' : 'Tarefa'}</h2><label>O quê</label><input name="title" required maxlength="100" value="${esc(k.title)}">
+  openModal(`<h2>${up ? 'Sub-tarefa' : 'Tarefa'}</h2><label>O quê</label><input name="title" required maxlength="300" value="${esc(k.title)}">
     <div class="row"><div class="grow"><label>Prazo</label><input name="due" type="date" value="${k.due || ''}"></div><div class="grow"><label>Feita?</label><select name="done"><option value="0">Não</option><option value="1" ${k.done ? 'selected' : ''}>Sim</option></select></div></div>
     <label>Tempo previsto (minutos)</label><input name="est" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="Ex.: 30" value="${k.est || ''}">
     <label>Link (opcional)</label><input name="link" type="url" maxlength="500" placeholder="Ex.: https://… do PDF ou da aula" value="${esc(k.link || '')}">
@@ -1062,7 +1062,7 @@ function taskDialog(id) {
 
     const link = f.link.value.trim() || null; if (link && !okLink(link)) { alert('O link precisa começar com https://'); return false; }
     const est = f.est.value === '' ? null : Math.round(+f.est.value); if (est !== null && !(est >= 1 && est <= 1440)) { alert('Tempo previsto entre 1 e 1440 minutos.'); return false; }
-    const news = f.news ? f.news.value.split('\n').map(x => x.trim().slice(0, 100)).filter(Boolean) : [], pid = f.parent?.value || null;
+    const news = f.news ? f.news.value.split('\n').map(x => x.trim().slice(0, 300)).filter(Boolean) : [], pid = f.parent?.value || null;
     if (pid && news.length) { alert('Uma sub-tarefa não pode ter sub-tarefas dentro dela.'); return false; }
     const done = f.done.value === '1'; if (done !== k.done && !okDone(k.id, done)) return false;
     const due = f.due.value || null, day = f.day ? f.day.value || null : undefined, moved = topicId !== k.topic || pid !== (up?.id || null);
@@ -1088,7 +1088,7 @@ function topicDialog(id, parent = null) {
   // altura da subárvore, para não passar do limite de níveis ao mover
   const h = t ? Math.max(...[...ex].map(x => depth(x) - depth(t.id))) : 0;
   openModal(`<h2>${t ? 'Editar' : parent ? 'Novo dentro de ' + esc(topic(parent).name) : 'Nova área'}</h2>
-    <label>Nome</label><input name="name" required maxlength="60" value="${esc(t?.name || '')}" placeholder="${parent ? 'Ex.: Gestão de Projetos' : 'Ex.: Direito'}">
+    <label>Nome</label><input name="name" required maxlength="300" value="${esc(t?.name || '')}" placeholder="${parent ? 'Ex.: Gestão de Projetos' : 'Ex.: Direito'}">
     <label>Tipo</label><select name="kind">${Object.entries(TKINDS).map(([k, l]) => `<option value="${k}" ${kindDefault === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label>Fica dentro de</label><span class="tsel" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Escolher na lista"><select tabindex="-1" name="parent"><option value="">— (área principal)</option>${topicOptions(t ? t.parent : parent, { exclude: ex, maxDepth: MAXDEPTH - 2 - h })}</select></span>
     <label>Meta (horas)</label><div class="row" style="flex-wrap:nowrap"><input name="goal" type="text" inputmode="decimal" maxlength="5" value="${t?.goal || ''}" placeholder="${t && effGoal(t).goal ? fmtH(effGoal(t).goal) : 0}" style="width:90px;flex:none"><select name="goalPer">${Object.entries(GPER).map(([k, v]) => `<option value="${k}" ${(t ? gper(t) : 'week') === k ? 'selected' : ''}>por ${v[1]}</option>`).join('')}</select></div>
@@ -1140,7 +1140,7 @@ function viewAgenda() {
 function eventDialog(id) {
   const e = id ? state.events.find(x => x.id === id) : null;
   openModal(`<h2>${e ? 'Editar compromisso' : 'Novo compromisso'}</h2>
-    <label>O quê</label><input name="title" required maxlength="80" value="${esc(e?.title || '')}" placeholder="Ex.: Prova de Gestão de Projetos">
+    <label>O quê</label><input name="title" required maxlength="300" value="${esc(e?.title || '')}" placeholder="Ex.: Prova de Gestão de Projetos">
     <label>Tipo</label><select name="kind">${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${(e?.kind || 'prova') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <div class="row"><div class="grow"><label>Data</label><input name="date" type="date" required value="${e?.date || today()}"></div><div class="grow"><label>Hora (opcional)</label><input name="time" type="time" value="${e?.time || ''}"></div></div>
     <label>Tema</label><span class="tsel" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Escolher na lista"><select tabindex="-1" name="topic">${topicOptions(e?.topic || null, { blank: 'Sem tema' })}</select></span>
@@ -1187,7 +1187,7 @@ function sessionDialog(id, topicId) {
     <label>Tema</label><span class="tsel" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Escolher na lista"><select tabindex="-1" name="topic" required>${topicOptions(t0, { blank: 'Escolha…' })}</select></span>
     <label>Assunto (opcional)</label><select name="subject">${subOpts(t0, x?.subject)}</select>
     <div class="row"><div class="grow"><label>Data</label><input name="date" type="date" required value="${x?.date || today()}"></div><div class="grow"><label>Minutos</label><input name="min" type="number" min="1" max="1440" required inputmode="numeric" value="${x?.min || 30}"></div></div>
-    <label>Anotação (opcional)</label><input name="note" maxlength="120" value="${esc(x?.note || '')}" placeholder="Ex.: capítulo 3, exercícios">
+    <label>Anotação (opcional)</label><input name="note" maxlength="300" value="${esc(x?.note || '')}" placeholder="Ex.: capítulo 3, exercícios">
     <div class="actions">${x ? '<button type="button" data-m="del" class="danger">Excluir</button>' : ''}<button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => {
     const v = { topic: f.topic.value, subject: f.subject.value || null, date: f.date.value, min: Math.round(+f.min.value), note: f.note.value.trim() || null };
