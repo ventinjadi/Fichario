@@ -442,7 +442,7 @@ function goalList(goals) {
     return `<details class="garea" data-garea="${a.id}" ${goalOpen.has(a.id) ? 'open' : ''}><summary>${row(a.name, m, g, m / g, a.color)}</summary><div>${xs.map(x => row(pathOf(x.t.id).slice(1).map(t => t.name).join(' › ') || a.name, x.m, x.g, x.p, x.t.color)).join('')}</div></details>`;
   }).join('');
 }
-const NOSLOT = '<p class="empty">Nada programado neste momento.</p>';
+const NOSLOT = '<p class="empty">Nada programado com este filtro.</p>';
 function dayCard(d) {
   const ws = weekStart(d), list = state.tasks.filter(k => k.day === d && topic(k.topic)), done = list.filter(k => k.done).length;
   return `<div class="card"><div class="head"><h3>${icon('check')}${d === today() ? 'Hoje' : cap(range({ mode: 'day', ref: d }).label)}</h3><button class="small primary" data-act="planWeek" data-id="${ws}">Planejar</button></div>
@@ -874,24 +874,30 @@ function taskRow(k, showTopic = false, hideSubj = false, indent = 0, hidePin = f
 /* ---------- semana ---------- */
 // Bloco de estudo: disciplina + tempo reservados na semana, sem precisar de tarefa (task com plan: true).
 // As tarefas postas dentro dele guardam o id em "block" e aparecem logo abaixo.
-// Momentos do dia em que ela estuda: cada atividade programada pode ter vários (k.slots)
-const SLOTS = [['manha1', '🌅', 'Estudo Concentrado da manhã - Parte 1'], ['manha2', '🌅', 'Estudo Concentrado da manhã - Parte 2'], ['ida-academia', '🏋️', 'Caminhada pra academia'], ['volta-academia', '🚶‍♀️', 'Caminhada de volta da academia'], ['ida-trabalho', '💼', 'Caminhada pro trabalho'], ['almoco', '🍽️', 'Horário de almoço'], ['volta-casa', '🏠', 'Caminhada de volta pra casa']];
-let slotF = null; // filtro ligado na semana e no dia
+// Etiquetas das atividades programadas: quando (momento do dia) e como (jeito de estudar). Cada uma pode ter várias (k.slots)
+const SLOTS = [['manha1', '🌅', 'Estudo Concentrado da manhã - Parte 1'], ['manha2', '🌅', 'Estudo Concentrado da manhã - Parte 2'], ['ida-academia', '🏋️', 'Caminhada pra academia'], ['volta-academia', '🚶‍♀️', 'Caminhada de volta da academia'], ['ida-trabalho', '💼', 'Caminhada pro trabalho'], ['almoco', '🍽️', 'Horário de almoço'], ['volta-casa', '🏠', 'Caminhada de volta pra casa'],
+  ...[['primeiro-contato', '👋', 'Papo de primeiro contato'], ['ouvir-aula', '🎧', 'Ouvir vídeo aula'], ['claude-concentrada', '💬', 'Estudar com o claude concentrada'], ['claude-andando', '👟', 'Estudar com o claude andando'], ['revisar-claude', '🔁', 'Revisar com o claude'], ['revisar-concentrada', '📖', 'Revisar concentrada'], ['questao-claude', '❓', 'Fazer questão com o claude'], ['questao-concentrada', '✏️', 'Fazer questão concentrada']].map(x => [...x, 'como'])];
+const SGROUPS = [['', 'Quando'], ['como', 'Como']], slotGroup = x => x[3] || '';
+const slotF = new Set(); // filtros ligados na semana e no dia: no máximo um de cada grupo, e os dois se somam
 const hasSlot = (k, id) => Array.isArray(k.slots) && k.slots.includes(id);
-const slotTags = (k, edit) => { const l = SLOTS.filter(x => hasSlot(k, x[0])); if (!l.length && !edit) return ''; return `<div class="slots">${l.map(x => edit ? `<button type="button" class="slot" data-act="slots" data-id="${k.id}" title="Mudar os momentos">${x[1]} ${x[2]}</button>` : `<span class="slot">${x[1]} ${x[2]}</span>`).join('')}${edit ? `<button type="button" class="slot add" data-act="slots" data-id="${k.id}" aria-label="Escolher os momentos do dia">${l.length ? '+' : '+ momento'}</button>` : ''}</div>`; };
+const slotTags = (k, edit) => { const l = SLOTS.filter(x => hasSlot(k, x[0])); if (!l.length && !edit) return ''; return `<div class="slots">${l.map(x => edit ? `<button type="button" class="slot" data-act="slots" data-id="${k.id}" title="Mudar os filtros">${x[1]} ${x[2]}</button>` : `<span class="slot">${x[1]} ${x[2]}</span>`).join('')}${edit ? `<button type="button" class="slot add" data-act="slots" data-id="${k.id}" aria-label="Escolher os filtros">${l.length ? '+' : '+ filtro'}</button>` : ''}</div>`; };
 // O que está dentro de um bloco (ou tarefa principal) segue o momento dele
 const slotRoot = (k, list) => { for (let g = 0; g < 5; g++) { const p = !k.plan && list.find(x => x.id !== k.id && (x.id === k.block && x.plan || x.id === k.parent && !x.plan)); if (!p) break; k = p; } return k; };
-const bySlot = list => slotF ? list.filter(k => hasSlot(slotRoot(k, list), slotF)) : list.slice();
+const bySlot = (list, f = [...slotF]) => list.filter(k => { const t = slotRoot(k, list); return f.every(id => hasSlot(t, id)); });
 function slotBar(list) {
-  const tops = list.filter(k => slotRoot(k, list) === k), l = SLOTS.map(x => ({ x, n: tops.filter(k => hasSlot(k, x[0])).length })).filter(o => o.n || o.x[0] === slotF).sort((a, b) => (b.x[0] === slotF) - (a.x[0] === slotF)); // o ligado vem primeiro
-  if (!l.length) return '';
+  const tops = list.filter(k => slotRoot(k, list) === k), any = slotF.size > 0;
   const btn = (id, txt, on) => `<button type="button" class="pin ${on ? 'on' : ''}" data-act="slotFilter" data-v="${id}" aria-pressed="${on}">${txt}</button>`;
-  return `<div class="slotbar" role="group" aria-label="Filtrar por momento">${btn('', 'Tudo', !slotF)}${l.map(o => btn(o.x[0], `${o.x[1]} ${o.x[2]} (${o.n})`, slotF === o.x[0])).join('')}</div>${slotF ? `<p class="muted" style="margin:0 0 4px">${plannedTxt(bySlot(list)).replace(' · ', '') || 'Sem tempo previsto'} neste momento</p>` : ''}`;
+  const rows = SGROUPS.map(([g, name]) => {
+    const mine = SLOTS.filter(x => slotGroup(x) === g), rest = [...slotF].filter(id => !mine.some(x => x[0] === id)); // conta já com o filtro do outro grupo
+    const l = mine.map(x => ({ x, on: slotF.has(x[0]), used: tops.some(k => hasSlot(k, x[0])), n: tops.filter(k => hasSlot(k, x[0]) && rest.every(id => hasSlot(k, id))).length })).filter(o => o.used || o.on).sort((a, b) => b.on - a.on); // o ligado vem primeiro
+    return l.length ? `<div class="slotbar" role="group" aria-label="Filtrar por ${name.toLowerCase()}"><span class="muted">${name}</span>${l.map(o => btn(o.x[0], `${o.x[1]} ${o.x[2]} (${o.n})`, o.on)).join('')}</div>` : '';
+  }).join('');
+  return rows + (any ? `<p class="muted" style="margin:0 0 4px">${plannedTxt(bySlot(list)).replace(' · ', '') || 'Sem tempo previsto'} neste filtro · <button type="button" class="sublink" data-act="slotFilter" data-v="">Limpar filtro</button></p>` : '');
 }
 function slotDialog(id) {
   const k = state.tasks.find(x => x.id === id); if (!k) return;
-  openModal(`<h2>Quando vou estudar</h2><p class="muted">${esc(k.plan ? tPath(k.topic) : k.title)}<br>Pode marcar mais de um.</p>
-    ${SLOTS.map(x => `<label class="planrow"><input type="checkbox" name="s_${x[0]}" ${hasSlot(k, x[0]) ? 'checked' : ''}><span class="grow">${x[1]} ${x[2]}</span></label>`).join('')}
+  openModal(`<h2>Filtros da atividade</h2><p class="muted">${esc(k.plan ? tPath(k.topic) : k.title)}<br>Pode marcar mais de um.</p>
+    ${SGROUPS.map(([g, name]) => `<p class="ghead">${name}</p>` + SLOTS.filter(x => slotGroup(x) === g).map(x => `<label class="planrow"><input type="checkbox" name="s_${x[0]}" ${hasSlot(k, x[0]) ? 'checked' : ''}><span class="grow">${x[1]} ${x[2]}</span></label>`).join('')).join('')}
     <div class="actions"><button type="button" data-m="cancel" class="grow">Cancelar</button><button class="primary grow">Salvar</button></div>`,
   f => { const on = SLOTS.map(x => x[0]).filter(x => f['s_' + x].checked); commit(s => { s.tasks.find(x => x.id === id).slots = on; }); });
 }
@@ -905,7 +911,7 @@ function weekRows(list, deco = h => h, drag = false) {
     + list.filter(x => x.parent === k.id && under(x)).map(x => deco(taskRow(x, false, x.subject === k.subject, ind + 32, true, null, true), x)).join('');
   const one = k => k.plan ? deco(blockRow(k, drag), k) + list.filter(x => x.block === k.id && !under(x)).map(x => tree(x, 32, k.topic)).join('') : tree(k, 0);
   // com arraste: cada bloco (ou tarefa) vira uma unidade, junto com o que está dentro dele
-  const unit = k => { const ids = [k, ...list.filter(x => k.plan ? x.block === k.id : x.parent === k.id && under(x))].map(x => x.id); return `<div class="wunit" data-u="${k.id}" data-ids="${ids.join(' ')}">${one(k).replace('<input type="checkbox"', () => slotF ? '<input type="checkbox"' : wgrip(k.plan ? tName(k.topic) : k.title) + '<input type="checkbox"')}</div>`; };
+  const unit = k => { const ids = [k, ...list.filter(x => k.plan ? x.block === k.id : x.parent === k.id && under(x))].map(x => x.id); return `<div class="wunit" data-u="${k.id}" data-ids="${ids.join(' ')}">${one(k).replace('<input type="checkbox"', () => slotF.size ? '<input type="checkbox"' : wgrip(k.plan ? tName(k.topic) : k.title) + '<input type="checkbox"')}</div>`; };
   return list.filter(k => !of(k) && !under(k)).map(drag ? unit : one).join('');
 }
 const wgrip = t => gripHtml(t, true).replace('class="grip"', 'class="grip wgrip"').replace('Arraste para reordenar', 'Arraste para mudar a ordem ou o dia');
@@ -1407,7 +1413,7 @@ $('content').addEventListener('click', e => {
     case 'studySubj': { const a = state.subjects.find(x => x.id === id); T.topic = a.topic; T.subject = a.id; saveT(); if (T.phase !== 'focus' && !T.running) setPhase('focus'); go('pomodoro'); break; }
     case 'editTask': taskDialog(id); break;
     case 'slots': slotDialog(id); break;
-    case 'slotFilter': slotF = v && v !== slotF ? v : null; render(); break;
+    case 'slotFilter': { const had = slotF.has(v), g = v && slotGroup(SLOTS.find(x => x[0] === v)); if (!v) slotF.clear(); else { SLOTS.filter(x => slotGroup(x) === g).forEach(x => slotF.delete(x[0])); if (!had) slotF.add(v); } render(); break; }
     case 'goals': goalsDialog(); break;
     case 'planWeek': planWeekDialog(id); break;
     case 'pinTask': { const cur = weekStart(today()); commit(s => { const k = s.tasks.find(x => x.id === id); moveTask(s, k, k.week === cur ? null : cur, null); }); break; }
