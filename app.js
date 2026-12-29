@@ -445,7 +445,7 @@ function goalList(goals) {
 function dayCard(d) {
   const ws = weekStart(d), list = state.tasks.filter(k => k.day === d && topic(k.topic)), done = list.filter(k => k.done).length;
   return `<div class="card"><div class="head"><h3>${icon('check')}${d === today() ? 'Hoje' : cap(range({ mode: 'day', ref: d }).label)}</h3><button class="small primary" data-act="planWeek" data-id="${ws}">Planejar</button></div>
-    ${list.length ? `<p class="muted" style="margin:-6px 0 8px">Semana ${isoWeek(ws)} · ${done} de ${list.length} feitas${plannedTxt(list)}</p><div class="bar" style="margin-bottom:6px"><i style="width:${done / list.length * 100}%;background:var(--teal)"></i></div><div class="list">${weekRows(list)}</div>` : '<p class="empty">Nada planejado para este dia.</p>'}
+    ${list.length ? `<p class="muted" style="margin:-6px 0 8px">Semana ${isoWeek(ws)} · ${done} de ${list.length} feitas${plannedTxt(list)}</p><div class="bar" style="margin-bottom:6px"><i style="width:${done / list.length * 100}%;background:var(--teal)"></i></div><div class="list wlist">${weekRows(dayOrder(list), undefined, true)}</div>` : '<p class="empty">Nada planejado para este dia.</p>'}
   </div>`;
 }
 
@@ -876,12 +876,29 @@ function taskRow(k, showTopic = false, hideSubj = false, indent = 0, hidePin = f
 function blockRow(k) {
   return `<div class="item"><input type="checkbox" data-act="doneTask" data-id="${k.id}" ${k.done ? 'checked' : ''} style="width:22px;height:22px;flex:none" aria-label="Feito"><div class="grow"><span class="strong ${k.done ? 'strike' : ''}"><span style="color:${tColor(k.topic)}">●</span> ${tPathLinks(k.topic)}</span>${k.est ? `<div class="muted">⏱ ${fmtMin(k.est)}</div>` : ''}</div><button class="pin" data-act="editTask" data-id="${k.id}">+ tarefa</button><button class="iconbtn ghost" data-act="editTask" data-id="${k.id}" aria-label="Editar">${icon('edit')}</button></div>`;
 }
-function weekRows(list, deco = h => h) {
+function weekRows(list, deco = h => h, drag = false) {
   const blocks = new Set(list.filter(k => k.plan).map(k => k.id)), of = k => blocks.has(k.block) ? k.block : null;
   const under = k => list.some(p => p.id === k.parent && !p.plan && of(p) === of(k));
   const tree = (k, ind, topicOf) => (ind ? taskRow(k, k.topic !== topicOf, false, ind, true) : deco(taskRow(k, true, false, 0, true), k))
     + list.filter(x => x.parent === k.id && under(x)).map(x => deco(taskRow(x, false, x.subject === k.subject, ind + 32, true, null, true), x)).join('');
-  return list.filter(k => !of(k) && !under(k)).map(k => k.plan ? deco(blockRow(k), k) + list.filter(x => x.block === k.id && !under(x)).map(x => tree(x, 32, k.topic)).join('') : tree(k, 0)).join('');
+  const one = k => k.plan ? deco(blockRow(k), k) + list.filter(x => x.block === k.id && !under(x)).map(x => tree(x, 32, k.topic)).join('') : tree(k, 0);
+  // com arraste: cada bloco (ou tarefa) vira uma unidade, junto com o que está dentro dele
+  const unit = k => { const ids = [k, ...list.filter(x => k.plan ? x.block === k.id : x.parent === k.id && under(x))].map(x => x.id); return `<div class="wunit" data-u="${k.id}" data-ids="${ids.join(' ')}">${one(k).replace('<input type="checkbox"', () => wgrip(k.plan ? tName(k.topic) : k.title) + '<input type="checkbox"')}</div>`; };
+  return list.filter(k => !of(k) && !under(k)).map(drag ? unit : one).join('');
+}
+const wgrip = t => gripHtml(t, true).replace('class="grip"', 'class="grip wgrip"').replace('Arraste para reordenar', 'Arraste para mudar a ordem ou o dia');
+// Ordem dentro do dia ("dord"): enquanto ela não arrasta nada naquele dia, vale a ordem de sempre; o que entra depois vai para o fim
+const dayOrder = list => list.some(k => k.dord != null) ? list.slice().sort((a, b) => (a.dord ?? 1e9) - (b.dord ?? 1e9)) : list;
+// Lê a lista na tela: em que dia (título acima) e em que posição está cada unidade
+function readWeek(box) { let day; const out = []; for (const el of box.children) { if (el.dataset.day != null) day = el.dataset.day; else if (el.dataset.u) out.push({ id: el.dataset.u, ids: el.dataset.ids.split(' '), day }); } return out; }
+function saveWeek(box, before) {
+  const was = new Map(before.map(u => [u.id, u.day])), now = readWeek(box), n = {};
+  if (JSON.stringify(now) === JSON.stringify(before)) return false;
+  return commit(s => now.forEach(u => {
+    const key = u.day ?? '-', moved = u.day !== was.get(u.id);
+    s.tasks.find(x => x.id === u.id).dord = n[key] = (n[key] ?? -1) + 1;
+    if (moved) for (const id of u.ids) { const x = s.tasks.find(y => y.id === id), k = logKey(x); x.day = u.day || null; if (x.cov) relog(s, x, k); }
+  }));
 }
 // O tempo do bloco (ou da tarefa principal) já inclui o que está dentro dele
 const plannedMin = list => { const b = new Set(list.filter(k => k.est).map(k => k.id)), at = new Map(list.map(k => [k.id, k])); const inside = k => b.has(k.block) || b.has(k.parent) || b.has(at.get(k.parent)?.block); return list.reduce((n, k) => n + (inside(k) ? 0 : k.est || 0), 0); };
@@ -911,12 +928,13 @@ function weekCard(ws) {
   const done = list.filter(k => k.done).length, sorted = list.slice().sort((a, b) => a.done - b.done);
   const left = ws === cur ? state.tasks.filter(k => !k.done && k.week && k.week < cur && topic(k.topic)) : [];
   const name = `Semana ${isoWeek(ws)}${ws === cur ? '' : ws === addDays(cur, 7) ? ' · próxima' : ''}`;
-  const byDay = list.some(k => k.day && k.day >= ws && k.day <= addDays(ws, 6));
-  const dayBlocks = () => { let h = ''; for (let i = 0; i < 7; i++) { const d = addDays(ws, i), ks = sorted.filter(k => k.day === d); if (ks.length) h += `<p class="ghead ${d === today() ? 'today' : ''}">${WD[i]} · ${parse(d).getDate()} ${MES[parse(d).getMonth()]}${d === today() ? ' · hoje' : ''}</p><div class="list">${weekRows(ks)}</div>`; }
-    const free = sorted.filter(k => !k.day || k.day < ws || k.day > addDays(ws, 6)); if (free.length) h += `<p class="ghead">Qualquer dia</p><div class="list">${weekRows(free)}</div>`; return h; };
+  // Títulos dos dias e tarefas ficam na mesma lista, para dar para arrastar de um dia para o outro. Dias vazios só aparecem durante o arraste.
+  const sect = (day, label, ks) => `<p class="ghead wday${day === today() ? ' today' : ''}${ks.length ? '' : ' empty-day'}" data-day="${day}">${label}</p>${weekRows(dayOrder(ks), undefined, true)}`;
+  const dayBlocks = () => { let h = ''; for (let i = 0; i < 7; i++) { const d = addDays(ws, i); h += sect(d, `${WD[i]} · ${parse(d).getDate()} ${MES[parse(d).getMonth()]}${d === today() ? ' · hoje' : ''}`, sorted.filter(k => k.day === d)); }
+    return h + sect('', 'Qualquer dia', sorted.filter(k => !k.day || k.day < ws || k.day > addDays(ws, 6))); };
   return `<div class="card"><div class="head"><h3>${icon('check')}${name}</h3><button class="small primary" data-act="planWeek" data-id="${ws}">Planejar</button></div>
     <p class="muted" style="margin:-6px 0 8px">${weekLabel(ws)}${list.length ? ` · ${done} de ${list.length} feitas${plannedTxt(list)}` : ''}</p>
-    ${list.length ? `<div class="bar" style="margin-bottom:6px"><i style="width:${done / list.length * 100}%;background:var(--teal)"></i></div>${byDay ? dayBlocks() : `<div class="list">${weekRows(sorted)}</div>`}` : `<p class="empty">Nada planejado para esta semana. Toque em <b>Planejar</b> para escolher disciplinas e tempo, ou em <b>+ Sem ${isoWeek(ws)}</b> numa tarefa.</p>`}
+    ${list.length ? `<div class="bar" style="margin-bottom:6px"><i style="width:${done / list.length * 100}%;background:var(--teal)"></i></div><div class="list wlist">${dayBlocks()}</div>` : `<p class="empty">Nada planejado para esta semana. Toque em <b>Planejar</b> para escolher disciplinas e tempo, ou em <b>+ Sem ${isoWeek(ws)}</b> numa tarefa.</p>`}
     ${left.length ? `<div class="leftover"><span>${left.length} tarefa${left.length > 1 ? 's' : ''} de semanas anteriores ficou${left.length > 1 ? 'ram' : ''} por fazer.</span><button class="small" data-act="carryOver">Trazer para esta semana</button></div>` : ''}
   </div>`;
 }
@@ -1031,8 +1049,48 @@ function moveSubj(id, dir) {
   commit(s => { sib.forEach((x, k) => { s.subjects.find(y => y.id === x.id).order = k; }); s.subjects.find(y => y.id === sib[i].id).order = j; s.subjects.find(y => y.id === sib[j].id).order = i; });
 }
 // Arrastar pelos 6 pontinhos: o assunto anda junto com os subassuntos dele, entre os irmãos do mesmo nível
+// Semana e dia: arrastar muda a ordem; passar pelo título de um dia muda o dia. Quem se move na página são os vizinhos (tarefas e títulos).
 document.addEventListener('pointerdown', e => {
-  const grip = e.target.closest?.('.grip'); if (!grip || e.button || !e.isPrimary) return;
+  const grip = e.target.closest?.('.wgrip'); if (!grip || e.button || !e.isPrimary) return;
+  e.preventDefault(); grip.focus({ preventScroll: true });
+  const row = grip.closest('.wunit'), box = row.parentElement, pid = e.pointerId, before = readWeek(box), top = () => row.getBoundingClientRect().top;
+  const off = e.clientY - top(), mid = el => { const b = el.getBoundingClientRect(); return b.top + b.height / 2; };
+  let y = e.clientY, raf = 0;
+  const show = on => { const t = top(); box.classList.toggle('wdrag', on); scrollBy(0, top() - t); };
+  show(true); row.classList.add('dragging');
+  const place = () => {
+    for (let g = 0; g < 200; g++) {
+      const t = y - off, up = row.previousElementSibling, down = row.nextElementSibling;
+      if (up && !(up.dataset.day != null && !up.previousElementSibling) && t < top() && t < mid(up)) { row.after(up); continue; }
+      if (down && t > top() && t + row.offsetHeight > mid(down)) { row.before(down); continue; }
+      break;
+    }
+    box.querySelectorAll('.wover').forEach(x => x.classList.remove('wover'));
+    let h = row; while (h && h.dataset.day == null) h = h.previousElementSibling; h?.classList.add('wover');
+  };
+  const loop = () => { const v = y < (innerWidth < 800 ? 140 : 90) ? -8 : y > innerHeight - 70 ? 8 : 0; if (v) { scrollBy(0, v); place(); } raf = requestAnimationFrame(loop); };
+  const move = ev => { if (ev.pointerId !== pid) return; y = ev.clientY; place(); };
+  const end = ev => {
+    if (ev.pointerId !== pid) return;
+    cancelAnimationFrame(raf); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
+    if (!box.isConnected) return; // a tela foi redesenhada no meio do arraste
+    const t = top(), id = row.dataset.u;
+    if (ev.type === 'pointercancel' || !saveWeek(box, before)) render();
+    const el = $('content').querySelector(`.wunit[data-u="${id}"]`); if (el) scrollBy(0, el.getBoundingClientRect().top - t);
+  };
+  document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+  raf = requestAnimationFrame(loop);
+});
+document.addEventListener('keydown', e => {
+  const grip = e.target.closest?.('.wgrip'); if (!grip || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+  e.preventDefault(); const row = grip.closest('.wunit'), box = row.parentElement, before = readWeek(box), id = row.dataset.u;
+  const n = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+  if (!n || (e.key === 'ArrowUp' && n.dataset.day != null && !n.previousElementSibling)) return;
+  if (e.key === 'ArrowUp') row.after(n); else row.before(n);
+  saveWeek(box, before); $('content').querySelector(`.wunit[data-u="${id}"] .wgrip`)?.focus();
+});
+document.addEventListener('pointerdown', e => {
+  const grip = e.target.closest?.('.grip:not(.wgrip)'); if (!grip || e.button || !e.isPrimary) return;
   e.preventDefault(); grip.focus({ preventScroll: true });
   const list = grip.closest('.list'), row = grip.closest('.srow'), depth = +row.dataset.depth, pid = e.pointerId;
   const block = r => { const out = [r]; let n = r.nextElementSibling; while (n && +n.dataset.depth > +r.dataset.depth) { out.push(n); n = n.nextElementSibling; } return out; };
@@ -1065,7 +1123,7 @@ document.addEventListener('pointerdown', e => {
   raf = requestAnimationFrame(loop);
 });
 document.addEventListener('keydown', e => {
-  const grip = e.target.closest?.('.grip'); if (!grip || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+  const grip = e.target.closest?.('.grip:not(.wgrip)'); if (!grip || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
   e.preventDefault(); const row = grip.closest('.srow'), id = row.dataset.subj, dir = e.key === 'ArrowUp' ? -1 : 1;
   if (row.dataset.kind === 'task') { const ids = [...row.closest('.list').querySelectorAll(`.srow[data-grp="${row.dataset.grp}"]`)].map(x => x.dataset.subj), i = ids.indexOf(id), j = i + dir; if (j >= 0 && j < ids.length) { [ids[i], ids[j]] = [ids[j], ids[i]]; orderTasks(ids); } }
   else moveSubj(id, dir); document.querySelector(`[data-subj="${id}"] .grip`)?.focus();
